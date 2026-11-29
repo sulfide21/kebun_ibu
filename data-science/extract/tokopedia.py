@@ -101,6 +101,24 @@ def produk_dari_jawaban(jawaban: list) -> list[dict]:
     return jawaban[0]["data"]["searchProductV5"]["data"]["products"] or []
 
 
+def total_hasil(jawaban: list) -> int | None:
+    """`header.totalData`: jumlah hasil pencarian menurut Tokopedia; None kalau tidak ada."""
+    return ((jawaban[0]["data"]["searchProductV5"].get("header") or {}).get("totalData"))
+
+
+def ambil_halaman_berisi(ambil_halaman: Callable[[int], list], n: int) -> list:
+    """Halaman kosong padahal totalData bilang masih ada hasil = gangguan sementara, bukan akhir hasil.
+
+    26 Nov 2026: halaman 29 kosong padahal totalData 73.649; tarikan berhenti di 28 halaman dan
+    tercatat berhasil, jadi salinan VPS yang lengkap tidak dipakai.
+    """
+    jawaban = ambil_halaman(n)
+    total = total_hasil(jawaban)
+    if not produk_dari_jawaban(jawaban) and total is not None and (n - 1) * PARAM_DASAR["rows"] < total:
+        raise KesalahanSementara(f"halaman kosong padahal totalData {total}")
+    return jawaban
+
+
 # ---- Halaman produk Mangga Manalagi (spec 4.2, keputusan 13 #11 = a) ----
 
 PENANDA_CACHE = "window.__cache="
@@ -171,7 +189,7 @@ def tarik(
 
     for n in range(1, HALAMAN_MAKS + 1):
         try:
-            jawaban = ambil_dengan_coba_ulang(lambda: ambil_halaman(n), tidur=tidur)
+            jawaban = ambil_dengan_coba_ulang(lambda: ambil_halaman_berisi(ambil_halaman, n), tidur=tidur)
         except AmbilGagal as galat:
             status = "gagal" if jumlah == 0 else "sebagian"
             return HasilTarik(jumlah, status, f"halaman {n}: {galat}")

@@ -42,6 +42,49 @@ def test_berhenti_di_halaman_100(tmp_path):
     assert len(berkas_tersimpan(tmp_path)) == 100
 
 
+# --- 26 Nov 2026: halaman 29 kosong padahal totalData 73.649 -> dulu dianggap akhir hasil ---
+
+def jawaban_bertotal(produk, total):
+    return [{"data": {"searchProductV5": {"header": {"totalData": total}, "data": {"products": produk}}}}]
+
+
+def test_halaman_kosong_padahal_masih_ada_hasil_dicoba_ulang(tmp_path):
+    panggilan = {}
+
+    def ambil(halaman):
+        panggilan[halaman] = panggilan.get(halaman, 0) + 1
+        if halaman == 29 and panggilan[halaman] == 1:
+            return jawaban_bertotal([], 73649)
+        return jawaban_bertotal([{"id": halaman}], 73649)
+
+    hasil = tarik(TANGGAL, tmp_path, ambil_halaman=ambil, tidur=lambda s: None)
+
+    assert hasil.status == "berhasil"
+    assert hasil.halaman == 100
+    assert panggilan[29] == 2
+
+
+def test_halaman_kosong_terus_padahal_masih_ada_hasil_berarti_sebagian(tmp_path):
+    def ambil(halaman):
+        return jawaban_bertotal([{"id": halaman}] if halaman <= 28 else [], 73649)
+
+    hasil = tarik(TANGGAL, tmp_path, ambil_halaman=ambil, tidur=lambda s: None)
+
+    assert hasil.status == "sebagian"
+    assert hasil.halaman == 28
+    assert "halaman 29" in hasil.pesan
+
+
+def test_halaman_kosong_sesudah_semua_hasil_tetap_berhasil(tmp_path):
+    def ambil(halaman):     # 150 hasil, 60 per halaman = 3 halaman
+        return jawaban_bertotal([{"id": halaman}] if halaman <= 3 else [], 150)
+
+    hasil = tarik(TANGGAL, tmp_path, ambil_halaman=ambil, tidur=lambda s: None)
+
+    assert hasil.status == "berhasil"
+    assert hasil.halaman == 3
+
+
 def test_halaman_pertama_gagal_berarti_gagal(tmp_path):
     def ambil(halaman):
         raise AmbilGagal("diblokir")
