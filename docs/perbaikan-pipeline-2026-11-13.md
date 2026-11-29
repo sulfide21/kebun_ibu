@@ -189,3 +189,44 @@ To undo: copy the warehouse backup over `warehouse/harga_buah.duckdb`, then run
 - **No retry after a failed run** (from 13 Nov): both 16 Nov runs fell inside the outage.
 - **The VPS runs old code** (no variant pages), so VPS backups are always `sebagian`. The VPS
   rental ends around 27 Nov.
+
+---
+
+# Pipeline fix — 29 Nov 2026: empty Tokopedia page read as "end of results"
+
+**Result:** 26 Nov Tokopedia reloaded from the VPS copy: **1,584 → 5,634 rows** (25 Nov had 5,730,
+27 Nov had 5,627). Production updated: 585 → 603 spike rows, 982 → 999 daily rows. 421 of 421 tests pass.
+
+## What went wrong on 26 Nov
+
+Tokopedia returned page 29 with 0 products while the same response said `totalData` 73,649.
+`extract/tokopedia.py` treated every empty page as the end of the results, so the pull stopped at
+28 pages and was marked **`berhasil` with `_SUKSES`**. A day with `_SUKSES` never falls back to the
+VPS copy, so the 20 Nov fix could not catch it.
+
+## What changed
+
+1. `extract/tokopedia.py`: an empty page while `totalData` says more results remain raises
+   `KesalahanSementara`, so it is retried. If it stays empty, the pull ends as `sebagian`
+   (no `_SUKSES`) and the VPS copy is used. An empty page after all results (`(page − 1) × 60 ≥
+   totalData`) is still the normal end. Commit `34d13b3`.
+2. `kirim_supabase.py`: for every date that was already sent and changes again, the log says which
+   table, how many rows came and went, and which columns changed
+   (`tanggal lama berubah 2026-11-28: baris: ... kolom berubah ['median_jendela']`).
+   Reason: 13 Nov was resent on 27 and 29 Nov. It is identical now to the 20 Nov backup, and code
+   changes, run-to-run differences and product renames were all ruled out, so the cause is unknown.
+
+## How it was applied
+
+1. Backups in `data-science/data_lake/cadangan/`: `tokopedia_date=2026-11-26_28halaman/` and
+   `harga_buah.sebelum-26nov-ulang.duckdb`.
+2. `run.py --tahap transform,load --sumber tokopedia --tanggal 2026-11-26` → VPS copy, `sebagian`,
+   5,634 rows (8 quarantined).
+3. `kirim_supabase.py` sent 26 Nov and 28 Nov. 28 Nov changed only `median_jendela` on 4 rows:
+   with 26 Nov complete, those products now have 3 days in their 7-day window.
+
+## Also on 28 Nov (no action needed)
+
+No internet at 11:22 and 15:15. Tokopedia 28 Nov was loaded from the VPS copy on 29 Nov
+(5,637 rows). Blibli 28 Nov loaded with 41 of 183 variant pages missing (1,835 rows instead of
+about 1,900); Blibli cannot be recovered later.

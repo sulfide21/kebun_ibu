@@ -89,6 +89,31 @@ def tanggal_berubah(baru: Data, lama: Data | None) -> list[date]:
         con.close()
 
 
+def rincian_perubahan(baru: Data, lama: Data | None, tanggal: list[date]) -> dict[date, str]:
+    """Untuk tanggal yang SUDAH ada di salinan terkirim: tabel mana, berapa baris, kolom apa yang berubah.
+
+    27 dan 29 Nov 2026 tanggal 13 Nov terkirim ulang tanpa sebab yang terlihat; baris log ini
+    supaya kejadian berikutnya bisa dijelaskan. Tanggal baru tidak dicantumkan.
+    """
+    if lama is None:
+        return {}
+    hasil = {}
+    for t in tanggal:
+        bagian = []
+        for nama, b, l, kunci in zip(("baris", "harian"), baru, lama, KUNCI):
+            a, s = b.filter(pl.col("tanggal") == t), l.filter(pl.col("tanggal") == t)
+            if s.is_empty() and a.is_empty():
+                continue
+            tambah, hilang = a.join(s, on=kunci, how="anti").height, s.join(a, on=kunci, how="anti").height
+            g = a.join(s, on=kunci, suffix="_lama")
+            kolom = [c for c in a.columns if c not in kunci and g.filter(pl.col(c).ne_missing(pl.col(c + "_lama"))).height]
+            if tambah or hilang or kolom:
+                bagian.append(f"{nama}: +{tambah} baris baru, -{hilang} baris hilang, kolom berubah {kolom}")
+        if bagian and not (lama[0].filter(pl.col("tanggal") == t).is_empty() and lama[1].filter(pl.col("tanggal") == t).is_empty()):
+            hasil[t] = "; ".join(bagian)
+    return hasil
+
+
 def kelompokkan(tanggal: list[date], ukuran: int = 31) -> list[list[date]]:
     return [tanggal[i:i + ukuran] for i in range(0, len(tanggal), ukuran)]
 
@@ -190,6 +215,9 @@ def jalankan(data: Data, folder: Path, kirim: Callable[[dict], None],
     if semua and lama is not None:
         # tanggal yang hanya ada di salinan lama juga dikirim (kosong) supaya terhapus di Supabase
         berubah = sorted(set(berubah) | set(lama[0]["tanggal"].to_list()) | set(lama[1]["tanggal"].to_list()))
+    if not semua:
+        for t, teks in rincian_perubahan(data, lama, berubah).items():
+            log.info("tanggal lama berubah %s: %s", t, teks)
     if coba:
         log.info("coba: %d tanggal akan dikirim: %s", len(berubah), [t.isoformat() for t in berubah])
         return len(berubah)

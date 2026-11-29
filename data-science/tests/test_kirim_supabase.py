@@ -322,3 +322,27 @@ def test_salinan_kolom_lama_kirim_semua(tmp_path):
     harian.drop("wilayah").write_parquet(tmp_path / "pasar_manalagi_harian.parquet")
     assert baca_terkirim(tmp_path) is None
     assert jalankan(data_tanggal(3), tmp_path, PengirimPalsu()) == 3
+
+
+# --- 27 dan 29 Nov 2026: 13 Nov terkirim ulang tanpa sebab yang terlihat; sekarang dicatat ---
+
+from kirim_supabase import rincian_perubahan  # noqa: E402
+
+
+def test_rincian_perubahan_menyebut_tabel_kolom_dan_baris(buat_gudang):
+    lama = data_dari(buat_gudang, datar("a", (1, 2, 4, 5)))
+    baru = data_dari(buat_gudang, datar("a", (1, 2, 3, 4, 5)))
+
+    rincian = rincian_perubahan(baru, lama, tanggal_berubah(baru, lama))
+
+    assert j(3) not in rincian                       # tanggal baru: tidak perlu dijelaskan
+    assert rincian[j(4)].startswith("baris:") and "rasio_jendela" in rincian[j(4)]
+
+
+def test_rincian_perubahan_baris_hilang(buat_gudang):
+    lama = data_dari(buat_gudang, datar("a", (1, 2)))
+    baru = data_dari(buat_gudang, datar("a", (2,)))
+
+    import re
+
+    assert re.search(r"-\d+ baris hilang", rincian_perubahan(baru, lama, tanggal_berubah(baru, lama))[j(1)])
