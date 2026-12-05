@@ -39,6 +39,9 @@ sampai pipeline selesai.
 **Yang perlu diputuskan dulu:** target, masukan (marketplace, kota, toko, berat, …),
 algoritma, dan cara menilai model.
 
+**5 Des:** rancangan garis prediksi di grafik "Lonjakan pasar" ada di
+`docs/superpowers/specs/2026-12-05-prediksi-harga-design.md` (belum dibangun).
+
 ## 3. Buku panduan untuk pembeli dan Ibu
 
 Rencana lengkap ada di `docs/rencana-buku-panduan.md` (bagian Pembeli dan Admin).
