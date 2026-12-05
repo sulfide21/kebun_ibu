@@ -30,6 +30,10 @@ export default function AngkaUtama({ produk, mulai, akhir }: { produk: Produk[];
           </div>
         ))}
       </dl>
+      <p className="mt-3 text-sm text-daun">
+        Harga penawaran di Blibli dan Tokopedia, belum termasuk ongkos kirim. Ini acuan pasar, bukan
+        harga jual kebun.
+      </p>
     </section>
   );
 }

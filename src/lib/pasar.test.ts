@@ -24,6 +24,7 @@ import {
   type Pasar,
   type Preset,
   type Titik,
+  ubahRataRata,
 } from "./pasar";
 
 type Kasus = { pasar: Pasar; mulai: string; akhir: string; satuan: string; titik: Titik[] };
@@ -189,4 +190,28 @@ test("ringkasProduk: produk 3 hari dihitung sekali, harga = median, terjual dari
     { tanggal: "2026-11-08", sumber: "tokopedia", produk_key: "b", nama_toko: "Toko B", harga_per_kg: 25000, terjual_min: 5 },
   ]);
   expect(angkaUtama(hasil)).toEqual({ median: 28000, rataRata: 28000, jumlahProduk: 2, jumlahToko: 2 });
+});
+
+describe("ubahRataRata: harga rata-rata tiap titik vs titik berdata pertama (persen)", () => {
+  const r = (tanggal: string, harga_per_kg: number) => ({ tanggal, harga_per_kg });
+  const bulat = (v: (number | null)[]) => v.map((x) => (x === null ? null : Math.round(x * 1e6) / 1e6));
+
+  test("per hari: titik pertama 0%, hari kosong null", () => {
+    const baris = [r("2026-11-07", 20000), r("2026-11-07", 30000), r("2026-11-09", 27500), r("2026-11-09", 27500)];
+    expect(bulat(ubahRataRata(baris, ["2026-11-07", "2026-11-08", "2026-11-09"], "hari"))).toEqual([0, null, 10]);
+  });
+
+  test("titik awal tanpa data: pembanding = titik berdata pertama", () => {
+    const baris = [r("2026-11-08", 40000), r("2026-11-09", 30000)];
+    expect(ubahRataRata(baris, ["2026-11-07", "2026-11-08", "2026-11-09"], "hari")).toEqual([null, 0, -25]);
+  });
+
+  test("per bulan: semua baris di bulan itu dirata-rata", () => {
+    const baris = [r("2026-11-07", 20000), r("2026-11-30", 40000), r("2026-12-01", 33000)];
+    expect(bulat(ubahRataRata(baris, ["2026-11-01", "2026-12-01"], "bulan"))).toEqual([0, 10]);
+  });
+
+  test("tanpa data sama sekali: semua null", () => {
+    expect(ubahRataRata([], ["2026-11-07", "2026-11-08"], "hari")).toEqual([null, null]);
+  });
 });

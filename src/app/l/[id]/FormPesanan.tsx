@@ -109,7 +109,7 @@ export default function FormPesanan({
                   name="nama"
                   required
                   autoComplete="name"
-                  placeholder="Nama yang Ibu kenal"
+                  placeholder="Nama lengkap atau panggilan"
                   className="w-full rounded-[10px] border-2 border-daun-tua bg-putih px-4 py-3 text-lg"
                 />
               </Kolom>
@@ -154,6 +154,11 @@ export default function FormPesanan({
                   className="w-full rounded-[10px] border-2 border-daun-tua bg-putih px-4 py-3 text-lg"
                 />
               </Kolom>
+
+              <p className="text-base text-daun">
+                Nama dan nomor WhatsApp hanya bisa dibaca Ibu untuk mengabari pesanan ini, tidak
+                dibagikan ke orang lain.
+              </p>
 
               {hasil && !hasil.ok && hasil.pesan ? (
                 <p className="rounded-[10px] border-2 border-bata bg-putih px-4 py-3 font-semibold text-bata">

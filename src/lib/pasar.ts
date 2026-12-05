@@ -248,6 +248,33 @@ export function deret(harian: HarianBaris[], mulai: string, akhir: string): { ti
   return { titik: [...kelompok].map(([l, isi]) => gabung(l, isi)), satuan };
 }
 
+/**
+ * Garis atas grafik lonjakan: harga rata-rata per kg tiap titik (semua baris produk di hari atau
+ * bulan itu), dibanding titik berdata pertama di rentang, dalam persen. Titik tanpa data = null.
+ * `tanggalTitik` = `titik.map((t) => t.tanggal)` dari `deret`; untuk "bulan" isinya YYYY-MM-01.
+ */
+export function ubahRataRata(
+  baris: Pick<Produk, "tanggal" | "harga_per_kg">[],
+  tanggalTitik: string[],
+  satuan: Satuan,
+): (number | null)[] {
+  const kunci = (t: string) => (satuan === "bulan" ? labelPeriode(t) : t);
+  const total = new Map<string, { jumlah: number; n: number }>();
+  for (const b of baris) {
+    const k = kunci(b.tanggal);
+    const isi = total.get(k) ?? { jumlah: 0, n: 0 };
+    isi.jumlah += b.harga_per_kg;
+    isi.n += 1;
+    total.set(k, isi);
+  }
+  const rata = tanggalTitik.map((t) => {
+    const isi = total.get(t);
+    return isi ? isi.jumlah / isi.n : null;
+  });
+  const dasar = rata.find((v) => v !== null) ?? null;
+  return rata.map((v) => (v === null || dasar === null ? null : (v / dasar - 1) * 100));
+}
+
 // ---------------------------------------------------------------- potret (grafik 1 dan 2)
 
 /** Satu baris tabel `pasar_manalagi` (kolom yang dibaca grafik 1 dan 2). */

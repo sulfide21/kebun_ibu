@@ -1,6 +1,5 @@
 import { supabaseServer } from "@/lib/supabase/server";
 import {
-  JENDELA_HARI,
   NAMA_PASAR,
   bacaFilter,
   deret,
@@ -10,6 +9,7 @@ import {
   ringkasProduk,
   selisihHari,
   statusPreset,
+  ubahRataRata,
   tanggalPanjang,
 } from "@/lib/pasar";
 import { ambilBatas, ambilDaftarWilayah, ambilHarian, ambilLonjakanHalaman, ambilProdukRentang } from "@/lib/pasarData";
@@ -145,7 +145,8 @@ export default async function Pasar({
   const barisProduk = await ambilProdukRentang(sb, filter.pasar, mulai, akhir, saringWilayah);
   const produk = ringkasProduk(barisProduk);
 
-  const nLonjak = titik.filter((t) => t.lonjak_pasar === 1).length;
+  // Garis atas grafik lonjakan: rata-rata semua baris produk per hari/bulan, vs titik pertama.
+  const ubah = ubahRataRata(barisProduk, titik.map((t) => t.tanggal), satuan);
   const hist = produk.length ? histogram(produk.map((p) => p.harga_per_kg)) : null;
 
   return (
@@ -178,12 +179,8 @@ export default async function Pasar({
         </div>
       )}
 
-      <Kartu
-        judul={`Harga pasar vs ${JENDELA_HARI} hari sebelumnya (per ${satuan}): ${
-          nLonjak === 0 ? "tidak ada lonjakan pasar" : `${nLonjak} ${satuan} lonjakan pasar`
-        }`}
-      >
-        <GrafikLonjakan titik={titik} satuan={satuan} />
+      <Kartu judul="Lonjakan pasar">
+        <GrafikLonjakan titik={titik} ubah={ubah} satuan={satuan} />
       </Kartu>
 
       {kartuTabel}

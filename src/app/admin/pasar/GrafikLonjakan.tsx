@@ -45,19 +45,25 @@ function labelUjung(arah: "atas" | "bawah") {
 const persen = (v: number) => `${v > 0 ? "+" : ""}${v.toLocaleString("id-ID", { maximumFractionDigits: 1 })}%`;
 
 /**
- * Grafik 6: atas = median rasio harga vs 7 hari sebelumnya (pita abu = batas ±5%);
+ * Grafik 6: atas = perubahan harga rata-rata per kg vs titik berdata pertama di rentang
+ * (`ubahRataRata`, pita abu = ±5%);
  * bawah = jumlah toko yang naik (merah, ke atas) dan turun (biru, ke bawah).
  * Kedua grafik berbagi sumbu x dan tooltip (`syncId`).
  */
-export default function GrafikLonjakan({ titik, satuan }: { titik: Titik[]; satuan: Satuan }) {
-  const data = titik.map((t) => {
-    const ubah = t.median_rasio === null ? null : (t.median_rasio - 1) * 100;
-    const lonjak = t.lonjak_pasar === 1;
+export default function GrafikLonjakan({
+  titik,
+  ubah,
+  satuan,
+}: {
+  titik: Titik[];
+  /** Sejajar dengan `titik`. */
+  ubah: (number | null)[];
+  satuan: Satuan;
+}) {
+  const data = titik.map((t, i) => {
     return {
       tanggal: t.tanggal,
-      ubah,
-      lonjak,
-      labelLonjak: lonjak && ubah !== null ? `Lonjakan ${persen(ubah)}` : null,
+      ubah: ubah[i] ?? null,
       naik: t.naik,
       turun: t.turun === null ? null : -t.turun,
     };
@@ -65,7 +71,9 @@ export default function GrafikLonjakan({ titik, satuan }: { titik: Titik[]; satu
   type Baris = (typeof data)[number];
 
   const ambang = AMBANG_PASAR * 100;
-  const batasAtas = Math.ceil(Math.max(ambang * 2, ...data.map((d) => Math.abs(d.ubah ?? 0) * 1.3)));
+  // Kelipatan 10 supaya garis bantu rapi: ±10/±5, ±20/±10, ±30/±15, ...
+  const batasAtas = Math.ceil(Math.max(ambang * 2, ...data.map((d) => Math.abs(d.ubah ?? 0) * 1.3)) / 10) * 10;
+  const garisBantu = [-batasAtas, -batasAtas / 2, 0, batasAtas / 2, batasAtas];
   const batasBawah = Math.ceil(Math.max(2, ...data.map((d) => Math.max(d.naik ?? 0, -(d.turun ?? 0)) * 1.4)));
   const sedikit = data.length <= 31;
   const judulTooltip = (t: string) => (satuan === "hari" ? tanggalPanjang(t) : `${satuan} ${labelSumbu(t, satuan)}`);
@@ -97,6 +105,7 @@ export default function GrafikLonjakan({ titik, satuan }: { titik: Titik[]; satu
           {...SUMBU}
           axisLine={false}
           domain={[-batasAtas, batasAtas]}
+          ticks={garisBantu}
           tickFormatter={(v: number) => (v ? persen(v) : "0%")}
           width={48}
         />
@@ -111,7 +120,7 @@ export default function GrafikLonjakan({ titik, satuan }: { titik: Titik[]; satu
               <KotakTooltip
                 judul={judulTooltip(String(label))}
                 baris={[
-                  { warna: WARNA.biru, nama: d.lonjak ? "harga pasar · lonjakan" : "harga pasar", nilai: d.ubah === null ? "–" : persen(d.ubah) },
+                  { warna: WARNA.biru, nama: "harga rata-rata", nilai: d.ubah === null ? "–" : persen(d.ubah) },
                   { warna: WARNA.merah, nama: "toko naik", nilai: d.naik === null ? "–" : String(d.naik), garis: false },
                   { warna: WARNA.biru, nama: "toko turun", nilai: d.turun === null ? "–" : String(-d.turun), garis: false },
                 ]}
@@ -126,21 +135,7 @@ export default function GrafikLonjakan({ titik, satuan }: { titik: Titik[]; satu
           dot={titikGaris(WARNA.biru, data.length)}
           connectNulls={false}
           isAnimationActive={false}
-        >
-          {/* Teks label ada di datanya sendiri (`labelLonjak`), bukan dicari lewat `index`: saat
-              berpindah halaman Recharts sempat memberi indeks dari data lama (8 titik → 7) dan
-              `data[index]` menjadi undefined. */}
-          <LabelList
-            dataKey="labelLonjak"
-            content={({ x, y, value }) =>
-              typeof value === "string" ? (
-                <text x={Number(x)} y={Number(y) - 10} textAnchor="middle" fontSize={13} fontWeight={700} fill={WARNA.tinta}>
-                  {value}
-                </text>
-              ) : null
-            }
-          />
-        </Line>
+        />
       </LineChart>
 
       <p className="mt-4 mb-1 text-sm text-daun">
