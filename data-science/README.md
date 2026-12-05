@@ -38,7 +38,7 @@ data_lake/raw/                    ↓ Pandera ── gagal ───┼───
   cek H (berat dikali) dan cek I (`kota` terisi tetapi tidak ada di daftar
   Kepmendagri 2025, `referensi/wilayah_kabkota.csv`). Nama yang tertahan cek I
   diperbaiki lewat `ALIAS_KOTA` di `transform/wilayah.py`, lalu tanggalnya dimuat ulang.
-- **Setiap run tercatat** di `pipeline_runs` dan di `logs/run_<run_id>.log`.
+- **Setiap run tercatat** di `pipeline_runs` dan di `logs/run/run_<run_id>.log`.
 
 ## Star schema
 

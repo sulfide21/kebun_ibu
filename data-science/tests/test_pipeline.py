@@ -356,3 +356,8 @@ def test_tanggal_manual_memakai_salinan_vps(monkeypatch):
 
     assert run.main() == 0
     assert dipanggil["akar_vps"] == run.AKAR_VPS
+
+
+def test_log_run_di_subfolder_sendiri():
+    """5 Des: ratusan run_<id>.log memenuhi logs/, jadi dipindah ke logs/run/."""
+    assert run.FOLDER_LOG_RUN == run.DASAR / "logs" / "run"
