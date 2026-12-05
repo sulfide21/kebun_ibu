@@ -43,6 +43,7 @@ DASAR = Path(__file__).resolve().parent
 SUMBER = ["blibli", "tokopedia"]
 TAHAP = ["extract", "transform", "load"]
 AKAR_VPS = DASAR / "data_lake_vps"
+FOLDER_LOG_RUN = DASAR / "logs" / "run"   # satu berkas run_<run_id>.log per run (dipisah 5 Des)
 # Tanggal pertama yang lengkap (harga semua opsi), keputusan pengguna 9 Nov.
 MULAI_GUDANG = {"blibli": date(2026, 11, 7), "tokopedia": date(2026, 11, 8)}
 # Subfolder harga opsi selain bawaan; VPS menjalankan versi lama tanpa subfolder ini.
@@ -305,9 +306,9 @@ def main() -> int:
     a = baca_argumen()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     if a.tanggal is None:
-        runs = jalankan_harian(a.sumber, date.today(), a.tahap, a.akar, a.db, folder_log=DASAR / "logs")
+        runs = jalankan_harian(a.sumber, date.today(), a.tahap, a.akar, a.db, folder_log=FOLDER_LOG_RUN)
     else:
-        runs = jalankan(a.sumber, a.tanggal, a.tahap, a.akar, a.db, folder_log=DASAR / "logs", akar_vps=AKAR_VPS)
+        runs = jalankan(a.sumber, a.tanggal, a.tahap, a.akar, a.db, folder_log=FOLDER_LOG_RUN, akar_vps=AKAR_VPS)
     return 1 if any(r["status"] == "gagal" for r in runs) else 0
 
 
