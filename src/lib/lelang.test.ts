@@ -298,6 +298,7 @@ describe("saringKotakMasuk", () => {
     status: "baru",
     created_at: "2026-10-06T01:00:00Z",
     diputuskan_at: null,
+    dihapus_at: null,
     listings: null,
     ...isi,
   });

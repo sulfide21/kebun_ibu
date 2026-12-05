@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { supabaseServer } from "@/lib/supabase/server";
-import { galatBatasWaktu, galatUbahMode, pesanError, hasilSimpanPengaturan, skemaListing, skemaPengaturan, skemaTemplat } from "@/lib/validasi";
+import { cekIdRiwayat, galatBatasWaktu, galatUbahMode, pesanError, hasilSimpanPengaturan, skemaListing, skemaPengaturan, skemaTemplat } from "@/lib/validasi";
 import type { ModeListing, StatusPesanan } from "@/lib/types";
 
 export type HasilAksi = {
@@ -59,6 +59,9 @@ export async function ubahStatusPesanan(
     .update({
       status,
       diputuskan_at: status === "baru" ? null : sekarang,
+      // Tanda hapus di Riwayat hanya untuk penjualan selesai. Status berubah = mulai bersih,
+      // supaya penjualan yang dibuka lagi lalu lunas tidak langsung masuk tabel Terhapus.
+      dihapus_at: null,
     })
     .eq("id", id)
     .select("listing_id, jenis, no_wa")
@@ -115,6 +118,45 @@ export async function hapusPesanan(id: string): Promise<HasilAksi> {
   const supabase = await supabaseServer();
   const { error } = await supabase.from("pesanan").delete().eq("id", id);
   if (error) return { ok: false, pesan: "Gagal menghapus pesanan." };
+  segarkan();
+  return { ok: true };
+}
+
+// --------------------------- RIWAYAT ---------------------------
+// Hapus sementara: hanya mengisi/mengosongkan `dihapus_at` pada pesanan yang
+// sudah selesai. Tidak ada hapus permanen dari Riwayat (keputusan 5 Des 2026).
+
+export async function hapusRiwayat(ids: string[]): Promise<HasilAksi> {
+  const sah = cekIdRiwayat(ids);
+  if (!sah) return { ok: false, pesan: "Pilih penjualan yang mau dihapus." };
+  const supabase = await supabaseServer();
+  const { error } = await supabase
+    .from("pesanan")
+    .update({ dihapus_at: new Date().toISOString() })
+    .in("id", sah)
+    .eq("status", "selesai")
+    .is("dihapus_at", null);
+  if (error) {
+    console.error("[admin] hapus riwayat gagal:", error.message);
+    return { ok: false, pesan: "Gagal menghapus." };
+  }
+  segarkan();
+  return { ok: true };
+}
+
+export async function pulihkanRiwayat(ids: string[]): Promise<HasilAksi> {
+  const sah = cekIdRiwayat(ids);
+  if (!sah) return { ok: false, pesan: "Gagal memulihkan." };
+  const supabase = await supabaseServer();
+  const { error } = await supabase
+    .from("pesanan")
+    .update({ dihapus_at: null })
+    .in("id", sah)
+    .eq("status", "selesai");
+  if (error) {
+    console.error("[admin] pulihkan riwayat gagal:", error.message);
+    return { ok: false, pesan: "Gagal memulihkan." };
+  }
   segarkan();
   return { ok: true };
 }
@@ -351,6 +393,8 @@ export async function simpanPengaturan(
     wa_lelang: formData.get("wa_lelang") ?? "",
     bagikan_jual: formData.get("bagikan_jual") ?? "",
     bagikan_lelang: formData.get("bagikan_lelang") ?? "",
+    balas_pesan: formData.get("balas_pesan") ?? "",
+    balas_lelang: formData.get("balas_lelang") ?? "",
   });
 
   if (!pengaturan.success || !templat.success) {

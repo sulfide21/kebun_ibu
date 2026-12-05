@@ -1,4 +1,5 @@
 import "server-only";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabaseAdmin } from "./supabase/admin";
 import type { TemplatPesan } from "./templat";
 
@@ -23,4 +24,20 @@ export async function ambilTemplat(): Promise<Partial<TemplatPesan>> {
     console.error("[templat] gagal membaca templat:", error);
     return {};
   }
+}
+
+/**
+ * Templat balasan ke pembeli, untuk halaman admin (sesi pengelola, jadi cukup klien sesi).
+ * Tidak pernah melempar: gagal dibaca (misalnya kolom belum dimigrasi) = {} = teks bawaan.
+ */
+export async function ambilTemplatBalasan(
+  supabase: SupabaseClient,
+): Promise<Pick<Partial<TemplatPesan>, "balas_pesan" | "balas_lelang">> {
+  const { data, error } = await supabase
+    .from("templat_pesan")
+    .select("balas_pesan, balas_lelang")
+    .eq("id", 1)
+    .maybeSingle();
+  if (error) console.error("[templat] gagal membaca templat balasan:", error.message);
+  return (data as Partial<TemplatPesan> | null) ?? {};
 }

@@ -6,7 +6,14 @@
  * pesan dan di browser untuk pratinjau.
  */
 
-export const JENIS_TEMPLAT = ["wa_pesan", "wa_lelang", "bagikan_jual", "bagikan_lelang"] as const;
+export const JENIS_TEMPLAT = [
+  "wa_pesan",
+  "wa_lelang",
+  "bagikan_jual",
+  "bagikan_lelang",
+  "balas_pesan",
+  "balas_lelang",
+] as const;
 export type JenisTemplat = (typeof JENIS_TEMPLAT)[number];
 export type TemplatPesan = Record<JenisTemplat, string>;
 
@@ -26,6 +33,9 @@ export const TAG: Record<JenisTemplat, readonly string[]> = {
   wa_lelang: [...TAG_PEMBERITAHUAN, "tawaran", "ditutup", "sisa_waktu"],
   bagikan_jual: ["barang", "harga", "satuan", "link"],
   bagikan_lelang: ["barang", "harga_mulai", "satuan", "ditutup", "link"],
+  // Pesan yang dibuka tombol "Hubungi lewat WhatsApp" ke pembeli / pemenang lelang.
+  balas_pesan: ["nama", "barang", "harga"],
+  balas_lelang: ["nama", "barang", "harga"],
 };
 
 /** Dipakai kalau kolomnya kosong. Bagikan sama persis dengan teks lama. */
@@ -69,6 +79,21 @@ export const TEMPLAT_AWAL: TemplatPesan = {
     "Ikut lelang lewat sini:",
     "{link}",
   ].join("\n"),
+  // Balasan sama persis dengan teks lama di wa.ts (yang lama membuang semua baris kosong
+  // pada pesanan biasa, jadi di sini juga tanpa baris kosong).
+  balas_pesan: [
+    "Halo {nama},",
+    "Pesanannya untuk {barang} diterima ya.",
+    "Harga: {harga}.",
+    "Enaknya diambil kapan?",
+  ].join("\n"),
+  balas_lelang: [
+    "Halo {nama},",
+    "",
+    "Tawaranmu {harga} untuk {barang} menang lelang ya.",
+    "",
+    "Enaknya diambil kapan?",
+  ].join("\n"),
 };
 
 export const TEMPLAT_KOSONG: TemplatPesan = {
@@ -76,6 +101,8 @@ export const TEMPLAT_KOSONG: TemplatPesan = {
   wa_lelang: "",
   bagikan_jual: "",
   bagikan_lelang: "",
+  balas_pesan: "",
+  balas_lelang: "",
 };
 
 const CONTOH_PEMBERITAHUAN = {
@@ -110,6 +137,8 @@ export const CONTOH: Record<JenisTemplat, Record<string, string>> = {
     ditutup: "Sab, 17 Okt, 20.00 WITA",
     link: "https://kebun-ibu.vercel.app/l/contoh",
   },
+  balas_pesan: { nama: "Budi", barang: "Pisang kepok", harga: "Rp 30.000" },
+  balas_lelang: { nama: "Budi", barang: "Mangga arumanis", harga: "Rp 80.000" },
 };
 
 // Apa pun di antara kurung kurawal dalam satu baris, supaya {Nama} dan

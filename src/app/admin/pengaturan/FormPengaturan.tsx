@@ -88,6 +88,20 @@ export default function FormPengaturan({
           awal={templat.bagikan_lelang}
           galat={hasil?.error?.bagikan_lelang}
         />
+        <KotakTemplat
+          jenis="balas_pesan"
+          judul="Hubungi pembeli: pesanan diterima"
+          keterangan="Teks awal saat menekan Hubungi lewat WhatsApp pada pesanan barang biasa."
+          awal={templat.balas_pesan}
+          galat={hasil?.error?.balas_pesan}
+        />
+        <KotakTemplat
+          jenis="balas_lelang"
+          judul="Hubungi pemenang lelang"
+          keterangan="Teks awal saat menghubungi pemenang lelang."
+          awal={templat.balas_lelang}
+          galat={hasil?.error?.balas_lelang}
+        />
       </div>
 
       {hasil?.pesan ? (

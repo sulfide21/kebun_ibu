@@ -1,5 +1,6 @@
 "use client";
 
+import type { TemplatPesan } from "@/lib/templat";
 import Link from "next/link";
 import { useEffect, useRef, useState, useTransition } from "react";
 import {
@@ -38,7 +39,9 @@ export default function DaftarTawaran({
   aktif,
   ditolak,
   pemenang,
+  templat = {},
 }: {
+  templat?: Partial<TemplatPesan>;
   listingId: string;
   judul: string;
   terbuka: boolean;
@@ -162,7 +165,7 @@ export default function DaftarTawaran({
               <a
                 href={linkWa(
                   pemenang.no_wa,
-                  pesanMenangLelang(pemenang.nama, judul, pemenang.terbaru.harga_tawar ?? 0),
+                  pesanMenangLelang(pemenang.nama, judul, pemenang.terbaru.harga_tawar ?? 0, templat),
                 )}
                 target="_blank"
                 rel="noopener noreferrer"

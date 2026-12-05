@@ -33,6 +33,7 @@ export default async function Ringkasan() {
       .from("pesanan")
       .select("*, listings(id, judul, harga, satuan, status)")
       .eq("status", "selesai")
+      .is("dihapus_at", null) // dihapus di Riwayat = tidak dihitung
       .gte("diputuskan_at", awalBulanLalu),
   ]);
 

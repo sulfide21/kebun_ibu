@@ -2,6 +2,7 @@ import Link from "next/link";
 import { supabaseServer } from "@/lib/supabase/server";
 import { LABEL_STATUS_PESANAN, type PesananDenganListing } from "@/lib/types";
 import DaftarKotakMasuk from "./DaftarKotakMasuk";
+import { ambilTemplatBalasan } from "@/lib/templatServer";
 import Ringkasan from "./Ringkasan";
 
 export const revalidate = 0;
@@ -27,6 +28,7 @@ export default async function KotakMasuk({
     .order("created_at", { ascending: false });
 
   if (status !== "semua") query = query.eq("status", status);
+  const templat = ambilTemplatBalasan(supabase);
 
   const [{ data: pesanan }, { count: jumlahBaru }] = await Promise.all([
     query,
@@ -88,7 +90,7 @@ export default async function KotakMasuk({
           </Link>
         </div>
       ) : (
-        <DaftarKotakMasuk daftar={daftar} sekarang={new Date().toISOString()} />
+        <DaftarKotakMasuk daftar={daftar} sekarang={new Date().toISOString()} templat={await templat} />
       )}
     </>
   );

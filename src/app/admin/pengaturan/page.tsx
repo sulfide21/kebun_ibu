@@ -13,7 +13,7 @@ export default async function HalamanPengaturan() {
     // menampilkan teks bawaan.
     supabase
       .from("templat_pesan")
-      .select("wa_pesan, wa_lelang, bagikan_jual, bagikan_lelang")
+      .select("wa_pesan, wa_lelang, bagikan_jual, bagikan_lelang, balas_pesan, balas_lelang")
       .eq("id", 1)
       .maybeSingle(),
   ]);

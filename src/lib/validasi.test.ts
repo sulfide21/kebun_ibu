@@ -9,6 +9,7 @@ import {
   skemaListing,
   skemaPesanan,
   skemaTemplat,
+  cekIdRiwayat,
 } from "./validasi";
 
 const DASAR = {
@@ -160,7 +161,8 @@ describe("galatUbahMode", () => {
 });
 
 describe("skemaTemplat", () => {
-  const kosong = { wa_pesan: "", wa_lelang: "", bagikan_jual: "", bagikan_lelang: "" };
+  // Form Pengaturan selalu mengirim keenam kotak.
+  const kosong = { wa_pesan: "", wa_lelang: "", bagikan_jual: "", bagikan_lelang: "", balas_pesan: "", balas_lelang: "" };
 
   it("templat sah disimpan dengan baris baru \\n", () => {
     const hasil = skemaTemplat.safeParse({ ...kosong, wa_pesan: "Ada {nama}\r\nNomor {nomor}" });
@@ -229,5 +231,36 @@ describe("hasilSimpanPengaturan", () => {
       pesan: "Gagal menyimpan pengaturan.",
       segarkan: false,
     });
+  });
+});
+
+describe("cekIdRiwayat", () => {
+  const A = "0d5aecdf-295d-4b49-a854-820af0fbf557";
+  const B = "11111111-2222-4333-8444-555555555555";
+
+  it("menerima 1-100 UUID", () => {
+    expect(cekIdRiwayat([A, B])).toEqual([A, B]);
+  });
+
+  it("menolak kosong, bukan array, bukan UUID, dan lebih dari 100", () => {
+    expect(cekIdRiwayat([])).toBeNull();
+    expect(cekIdRiwayat(A)).toBeNull();
+    expect(cekIdRiwayat([A, "1; drop table pesanan"])).toBeNull();
+    expect(cekIdRiwayat(Array.from({ length: 101 }, () => A))).toBeNull();
+  });
+});
+
+describe("skemaTemplat: pesan balasan", () => {
+  const isi = { wa_pesan: "", wa_lelang: "", bagikan_jual: "", bagikan_lelang: "" };
+
+  it("tag balasan yang sah diterima, tag notifikasi ditolak", () => {
+    expect(skemaTemplat.safeParse({ ...isi, balas_pesan: "Hai {nama} {barang} {harga}", balas_lelang: "" }).success).toBe(true);
+    const salah = skemaTemplat.safeParse({ ...isi, balas_pesan: "", balas_lelang: "Hai {tawaran}" });
+    expect(salah.success).toBe(false);
+  });
+
+  it("teks bawaan disimpan sebagai kosong", () => {
+    const r = skemaTemplat.parse({ ...isi, balas_pesan: TEMPLAT_AWAL.balas_pesan, balas_lelang: "" });
+    expect(r.balas_pesan).toBe("");
   });
 });

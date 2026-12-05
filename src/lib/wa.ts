@@ -37,32 +37,43 @@ export function pesanBagikan(listing: Listing, templat: Partial<TemplatPesan> = 
   });
 }
 
+/**
+ * Isi balasan dari templat Pengaturan (kosong = teks bawaan). Harga 0 berarti tidak diketahui:
+ * baris yang memuat {harga} dibuang, bukan ditulis "Rp 0" (perilaku lama dipertahankan).
+ */
+function isiBalasan(
+  jenis: "balas_pesan" | "balas_lelang",
+  templat: Partial<TemplatPesan>,
+  nilai: { nama: string; barang: string; harga: number },
+): string {
+  let teks = pakaiTemplat(templat[jenis], jenis);
+  if (nilai.harga <= 0) {
+    teks = teks
+      .split("\n")
+      .filter((baris) => !baris.includes("{harga}"))
+      .join("\n");
+  }
+  return isiTemplat(teks, { nama: nilai.nama, barang: nilai.barang, harga: rupiah(nilai.harga) });
+}
+
 /** Dikirim Ibu/Bapak ke pemenang lelang. */
-export function pesanMenangLelang(nama: string, judul: string, harga: number): string {
-  return [
-    `Halo ${nama},`,
-    ``,
-    `Tawaranmu ${rupiah(harga)} untuk ${judul} menang lelang ya.`,
-    ``,
-    `Enaknya diambil kapan?`,
-  ].join("\n");
+export function pesanMenangLelang(
+  nama: string,
+  judul: string,
+  harga: number,
+  templat: Partial<TemplatPesan> = {},
+): string {
+  return isiBalasan("balas_lelang", templat, { nama, barang: judul, harga });
 }
 
 /** Dibuka Ibu/Bapak setelah menerima pesanan, untuk menghubungi pembeli. */
-export function pesanPenawaranDiterima(pesanan: PesananDenganListing): string {
+export function pesanPenawaranDiterima(
+  pesanan: PesananDenganListing,
+  templat: Partial<TemplatPesan> = {},
+): string {
   const nilai = hargaAkhir(pesanan);
   const judul = pesanan.listings?.judul || pesanan.judul_snapshot || "barang";
 
-  if (pesanan.jenis === "lelang") return pesanMenangLelang(pesanan.nama, judul, nilai);
-
-  return [
-    `Halo ${pesanan.nama},`,
-    ``,
-    `Pesanannya untuk ${judul} diterima ya.`,
-    nilai > 0 ? `Harga: ${rupiah(nilai)}.` : ``,
-    ``,
-    `Enaknya diambil kapan?`,
-  ]
-    .filter(Boolean)
-    .join("\n");
+  if (pesanan.jenis === "lelang") return pesanMenangLelang(pesanan.nama, judul, nilai, templat);
+  return isiBalasan("balas_pesan", templat, { nama: pesanan.nama, barang: judul, harga: nilai });
 }

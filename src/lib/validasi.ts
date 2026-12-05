@@ -218,6 +218,8 @@ export const skemaTemplat = z.object({
   wa_lelang: kotakTemplat("wa_lelang"),
   bagikan_jual: kotakTemplat("bagikan_jual"),
   bagikan_lelang: kotakTemplat("bagikan_lelang"),
+  balas_pesan: kotakTemplat("balas_pesan"),
+  balas_lelang: kotakTemplat("balas_lelang"),
 });
 
 /** Ubah error zod jadi { namaKolom: pesan } untuk ditampilkan di form. */
@@ -228,4 +230,12 @@ export function pesanError(error: z.ZodError): Record<string, string> {
     if (!hasil[kunci]) hasil[kunci] = issue.message;
   }
   return hasil;
+}
+
+const skemaIdRiwayat = z.array(z.uuid()).min(1).max(100);
+
+/** Id untuk hapus/pulihkan di Riwayat: 1-100 UUID. Selain itu null, supaya action menolak. */
+export function cekIdRiwayat(ids: unknown): string[] | null {
+  const hasil = skemaIdRiwayat.safeParse(ids);
+  return hasil.success ? hasil.data : null;
 }

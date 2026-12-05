@@ -13,6 +13,7 @@ import {
 import type { Listing } from "@/lib/types";
 import { awalHariIniWita, formatWita, sisaWaktu } from "@/lib/waktu";
 import DaftarTawaran from "./DaftarTawaran";
+import { ambilTemplatBalasan } from "@/lib/templatServer";
 
 export const revalidate = 0;
 
@@ -27,13 +28,14 @@ export default async function HalamanTawaran({
   const urut: Urutan = urutMentah === "terbaru" ? "terbaru" : "tertinggi";
   const supabase = await supabaseServer();
 
-  const [{ data: dataListing }, { data: dataTawaran }] = await Promise.all([
+  const [{ data: dataListing }, { data: dataTawaran }, templat] = await Promise.all([
     supabase.from("listings").select("*").eq("id", id).single(),
     supabase
       .from("pesanan")
       .select("id, listing_id, nama, no_wa, harga_tawar, catatan, status, created_at")
       .eq("listing_id", id)
       .eq("jenis", "lelang"),
+    ambilTemplatBalasan(supabase),
   ]);
 
   const listing = dataListing as Listing | null;
@@ -81,6 +83,7 @@ export default async function HalamanTawaran({
         aktif={urutkanPenawar(aktif, urut)}
         ditolak={ditolak}
         pemenang={pemenang}
+        templat={templat}
       />
     </>
   );

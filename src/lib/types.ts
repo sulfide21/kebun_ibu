@@ -49,6 +49,8 @@ export type Pesanan = {
   status: StatusPesanan;
   created_at: string;
   diputuskan_at: string | null;
+  /** Hapus sementara di Riwayat. null = tampil; terisi = disembunyikan, bisa dipulihkan. */
+  dihapus_at: string | null;
 };
 
 export type PesananDenganListing = Pesanan & {

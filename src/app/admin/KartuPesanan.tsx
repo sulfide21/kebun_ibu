@@ -1,5 +1,6 @@
 "use client";
 
+import type { TemplatPesan } from "@/lib/templat";
 import { useState, useTransition } from "react";
 import {
   hapusPesanan,
@@ -21,8 +22,10 @@ const WARNA_STATUS: Record<string, string> = {
 
 export default function KartuPesanan({
   pesanan,
+  templat = {},
 }: {
   pesanan: PesananDenganListing;
+  templat?: Partial<TemplatPesan>;
 }) {
   const [menunggu, mulai] = useTransition();
   const [konfirmasi, setKonfirmasi] = useState(false);
@@ -137,6 +140,7 @@ export default function KartuPesanan({
         ) : (
           <Tombol
             pesanan={pesanan}
+            templat={templat}
             menunggu={menunggu}
             bukaKonfirmasi={() => setKonfirmasi(true)}
             jalankan={jalankan}
@@ -149,11 +153,13 @@ export default function KartuPesanan({
 
 function Tombol({
   pesanan,
+  templat,
   menunggu,
   bukaKonfirmasi,
   jalankan,
 }: {
   pesanan: PesananDenganListing;
+  templat: Partial<TemplatPesan>;
   menunggu: boolean;
   bukaKonfirmasi: () => void;
   jalankan: (aksi: () => Promise<{ ok: boolean; pesan?: string }>) => void;
@@ -184,7 +190,7 @@ function Tombol({
     return (
       <div className="mt-4 grid gap-2">
         <a
-          href={linkWa(pesanan.no_wa, pesanPenawaranDiterima(pesanan))}
+          href={linkWa(pesanan.no_wa, pesanPenawaranDiterima(pesanan, templat))}
           target="_blank"
           rel="noopener noreferrer"
           className="flex min-h-13 items-center justify-center rounded-full bg-emas px-5 font-bold text-daun-tua"

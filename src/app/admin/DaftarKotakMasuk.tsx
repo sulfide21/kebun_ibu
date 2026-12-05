@@ -1,5 +1,6 @@
 "use client";
 
+import type { TemplatPesan } from "@/lib/templat";
 import { useMemo, useState } from "react";
 import KotakCari from "@/components/KotakCari";
 import { ringkasLelang, saringKotakMasuk } from "@/lib/lelang";
@@ -10,9 +11,12 @@ import KartuPesanan from "./KartuPesanan";
 export default function DaftarKotakMasuk({
   daftar,
   sekarang,
+  templat,
 }: {
   daftar: PesananDenganListing[];
   sekarang: string;
+  /** Templat balasan dari Pengaturan; kosong = teks bawaan. */
+  templat: Partial<TemplatPesan>;
 }) {
   const [kueri, setKueri] = useState("");
 
@@ -57,7 +61,7 @@ export default function DaftarKotakMasuk({
           <ul className="grid gap-4 sm:grid-cols-2">
             {biasa.map((p) => (
               <li key={p.id}>
-                <KartuPesanan pesanan={p} />
+                <KartuPesanan pesanan={p} templat={templat} />
               </li>
             ))}
           </ul>
