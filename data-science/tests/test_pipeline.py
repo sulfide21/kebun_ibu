@@ -47,11 +47,18 @@ def fakta(db: Path, sumber: str) -> int:
     return baca(db, "SELECT count(*) FROM fakta_harga WHERE sumber = ?", [sumber])[0][0]
 
 
+def tandai_sukses(akar: Path) -> None:
+    """Folder fixture jadi tarikan lengkap (tarik_harian.py menulis _SUKSES)."""
+    for folder in (akar / "raw").glob("*/date=*"):
+        (folder / "_SUKSES").touch()
+
+
 def penarik_palsu(hasil: HasilTarik):
     return lambda tanggal, akar: hasil
 
 
 def test_transform_load_dari_mentah_yang_ada(akar, db):
+    tandai_sukses(akar)
     runs = run.jalankan(KEDUANYA, TANGGAL, TL, akar, db)
 
     assert [r["sumber"] for r in runs] == KEDUANYA
@@ -66,6 +73,7 @@ def test_transform_load_dari_mentah_yang_ada(akar, db):
 
 
 def test_isi_baris_run(akar, db):
+    tandai_sukses(akar)
     (r,) = run.jalankan(["tokopedia"], TANGGAL, TL, akar, db)
 
     assert len(r["run_id"]) == 36                       # UUID4 dengan tanda hubung
@@ -76,6 +84,7 @@ def test_isi_baris_run(akar, db):
 
 
 def test_jalan_dua_kali_hasil_sama(akar, db):
+    tandai_sukses(akar)
     run.jalankan(KEDUANYA, TANGGAL, TL, akar, db)
     sekali = jumlah_tabel(db)
     run.jalankan(KEDUANYA, TANGGAL, TL, akar, db)
@@ -103,7 +112,7 @@ def test_extract_sebagian_tetap_dimuat(akar, db):
 
     assert r["status"] == "sebagian"
     assert r["halaman_ditarik"] == 2
-    assert r["pesan_galat"] == "halaman 3: diblokir"
+    assert r["pesan_galat"] == f"{run.TIDAK_LENGKAP}: halaman 3: diblokir"
     assert fakta(db, "tokopedia") == r["baris_dimuat"] > 0
 
 
@@ -156,6 +165,7 @@ def test_penarik_melempar_galat_dicatat_gagal(akar, db):
 
 
 def test_satu_sumber_gagal_sumber_lain_jalan(akar, db):
+    tandai_sukses(akar)
     shutil.rmtree(akar / "raw" / "blibli")              # Blibli tidak punya data mentah
 
     blibli, tokopedia = run.jalankan(KEDUANYA, TANGGAL, TL, akar, db)
@@ -180,6 +190,7 @@ PIR_1KG, JERUK_1KG = "869816887", "2652345561"
 
 
 def test_karantina_lapisan1_dan_fakta_tidak_dimuat(akar, db):
+    tandai_sukses(akar)
     # harga 0 → gagal lapisan 1; Rp1.000 untuk 1 kg → lolos lapisan 1, gagal SkemaFakta (harga_per_kg)
     ubah_harga_tokopedia(akar, {PIR_1KG: 0, JERUK_1KG: 1_000})
 
@@ -198,6 +209,7 @@ def test_karantina_lapisan1_dan_fakta_tidak_dimuat(akar, db):
 
 
 def test_transform_saja_tidak_memuat(akar, db):
+    tandai_sukses(akar)
     (r,) = run.jalankan(["blibli"], TANGGAL, {"transform"}, akar, db)
 
     assert r["status"] == "berhasil"
@@ -212,6 +224,7 @@ def test_load_tanpa_transform_ditolak(akar, db):
 
 
 def test_log_satu_berkas_per_run(akar, db, tmp_path):
+    tandai_sukses(akar)
     folder_log = tmp_path / "logs"
     runs = run.jalankan(KEDUANYA, TANGGAL, TL, akar, db, folder_log=folder_log)
 
@@ -332,7 +345,7 @@ def test_harian_memuat_ulang_dari_vps_kalau_yang_dimuat_tarikan_laptop_sebagian(
     # Hari itu: folder laptop tanpa _SUKSES (tarikan putus) tetap dimuat, salinan VPS belum ada.
     (folder_mentah(akar, "blibli") / "_SUKSES").touch()
     (pertama,) = run.jalankan(["tokopedia"], TANGGAL, TL, akar, db, akar_vps=tmp_path / "data_lake_vps")
-    assert pertama["pesan_galat"] is None and pertama["baris_dimuat"] > 0
+    assert pertama["pesan_galat"].startswith(run.TIDAK_LENGKAP) and pertama["baris_dimuat"] > 0
     # Besoknya sinkron_vps.py membawa salinan VPS yang lengkap.
     akar_vps = salin_ke_vps(tmp_path, "tokopedia")
     besok = TANGGAL + timedelta(days=1)
@@ -361,3 +374,13 @@ def test_tanggal_manual_memakai_salinan_vps(monkeypatch):
 def test_log_run_di_subfolder_sendiri():
     """5 Des: ratusan run_<id>.log memenuhi logs/, jadi dipindah ke logs/run/."""
     assert run.FOLDER_LOG_RUN == run.DASAR / "logs" / "run"
+
+
+# --- 5 Des 2026: folder laptop tanpa _SUKSES (tarikan putus) dimuat dengan status "berhasil" ---
+
+def test_folder_laptop_tanpa_penanda_dicatat_tidak_lengkap(akar, db):
+    (r,) = run.jalankan(["tokopedia"], TANGGAL, TL, akar, db)
+
+    assert r["status"] == "sebagian"
+    assert r["pesan_galat"].startswith(run.TIDAK_LENGKAP)
+    assert fakta(db, "tokopedia") == r["baris_dimuat"] > 0     # data tetap disimpan di gudang

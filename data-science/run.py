@@ -44,6 +44,9 @@ SUMBER = ["blibli", "tokopedia"]
 TAHAP = ["extract", "transform", "load"]
 AKAR_VPS = DASAR / "data_lake_vps"
 FOLDER_LOG_RUN = DASAR / "logs" / "run"   # satu berkas run_<run_id>.log per run (dipisah 5 Des)
+# Awal pesan_galat untuk folder laptop tanpa _SUKSES; kirim_supabase.py menahan tanggal yang
+# muatan terakhirnya berawalan ini (5 Des 2026: tarikan putus di halaman 55/100 terkirim ke situs).
+TIDAK_LENGKAP = "tarikan tidak lengkap (tanpa _SUKSES)"
 # Tanggal pertama yang lengkap (harga semua opsi), keputusan pengguna 9 Nov.
 MULAI_GUDANG = {"blibli": date(2026, 11, 7), "tokopedia": date(2026, 11, 8)}
 # Subfolder harga opsi selain bawaan; VPS menjalankan versi lama tanpa subfolder ini.
@@ -90,6 +93,10 @@ def _transform_load(
         run["pesan_galat"] = "data dari data_lake_vps" + ("" if lengkap else " (tanpa halaman varian)")
         if not lengkap:
             run["status"] = "sebagian"
+        log.info("%s: %s", sumber, run["pesan_galat"])
+    elif not (folder / PENANDA).exists():
+        run["status"] = "sebagian"
+        run["pesan_galat"] = TIDAK_LENGKAP + (f": {run['pesan_galat']}" if run["pesan_galat"] else "")
         log.info("%s: %s", sumber, run["pesan_galat"])
     ubah, skema_lapisan1 = _UBAH[sumber]
 
