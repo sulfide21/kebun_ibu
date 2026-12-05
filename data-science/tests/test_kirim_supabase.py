@@ -346,3 +346,25 @@ def test_rincian_perubahan_baris_hilang(buat_gudang):
     import re
 
     assert re.search(r"-\d+ baris hilang", rincian_perubahan(baru, lama, tanggal_berubah(baru, lama))[j(1)])
+
+
+def test_supabase_mulai_8_nov_gudang_tetap(monkeypatch, tmp_path):
+    """Pilihan pengguna 5 Des: Supabase mulai 8 Nov untuk kedua pasar; gudang tetap mulai 7 Nov."""
+    import duckdb
+    import kirim_supabase
+    from run import MULAI_GUDANG
+
+    assert MULAI_GUDANG["blibli"] == date(2026, 11, 7)
+    gudang = tmp_path / "g.duckdb"
+    duckdb.connect(str(gudang)).close()
+    monkeypatch.setattr(kirim_supabase, "GUDANG", gudang)
+    monkeypatch.setattr(kirim_supabase, "LOG", tmp_path / "logs" / "k.log")
+    dipakai = {}
+
+    def hitung_palsu(con, mulai=MULAI_GUDANG):
+        dipakai.update(mulai)
+        raise RuntimeError("berhenti di sini")
+
+    monkeypatch.setattr(kirim_supabase, "hitung", hitung_palsu)
+    assert kirim_supabase.main(["--coba"]) == 1
+    assert dipakai == {"blibli": date(2026, 11, 8), "tokopedia": date(2026, 11, 8)}

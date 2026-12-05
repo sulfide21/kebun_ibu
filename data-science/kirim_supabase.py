@@ -56,6 +56,10 @@ BERKAS = ("pasar_manalagi.parquet", "pasar_manalagi_harian.parquet")
 
 Data = tuple[pl.DataFrame, pl.DataFrame]   # (baris, harian)
 
+# Situs mulai 8 Nov untuk kedua pasar (pilihan pengguna 5 Des): Blibli 7 Nov sendirian tanpa
+# Tokopedia. Gudang tetap mulai 7 Nov (run.MULAI_GUDANG), jadi angka laporan tidak berubah.
+MULAI_SUPABASE = {"blibli": date(2026, 11, 8), "tokopedia": date(2026, 11, 8)}
+
 
 def untuk_dikirim(baris: pl.DataFrame, harian: pl.DataFrame, per_wilayah: bool | None = None) -> Data:
     """Hanya kolom yang dikirim, urut kunci; float dibulatkan 6 desimal supaya pembandingan stabil.
@@ -254,7 +258,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     try:
         with duckdb.connect(str(GUDANG), read_only=True) as con:
-            baris, harian = hitung(con)
+            baris, harian = hitung(con, MULAI_SUPABASE)
         data = untuk_dikirim(baris, harian)
         url, kunci = baca_kunci(ENV)
         tujuan = folder_terkirim(TERKIRIM, url)
