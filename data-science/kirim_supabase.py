@@ -29,6 +29,7 @@ import polars as pl
 from curl_cffi import requests
 
 from dashboard_manalagi import daftar_wilayah, hitung
+from run import TIDAK_LENGKAP
 
 DASAR = Path(__file__).resolve().parent
 GUDANG = DASAR / "warehouse" / "harga_buah.duckdb"
@@ -208,9 +209,28 @@ def buat_pengirim(url: str, kunci: str, post: Callable = requests.post,
     return kirim
 
 
+def tarikan_tidak_lengkap(con: duckdb.DuckDBPyConnection) -> list[tuple[date, str]]:
+    """(tanggal, sumber) yang muatan terakhirnya di gudang dari tarikan laptop yang putus (run.TIDAK_LENGKAP).
+
+    "Muatan terakhir" = run terbaru dengan baris_dimuat > 0, karena run gagal tidak mengubah gudang.
+    """
+    ada = con.execute("SELECT count(*) FROM information_schema.tables WHERE table_name = 'pipeline_runs'").fetchone()[0]
+    if not ada:
+        return []
+    return [(t, s) for t, s in con.execute("""
+        SELECT tanggal, sumber FROM pipeline_runs WHERE baris_dimuat > 0
+        QUALIFY row_number() OVER (PARTITION BY tanggal, sumber ORDER BY mulai DESC) = 1
+            AND coalesce(starts_with(pesan_galat, ?), false)
+        ORDER BY tanggal, sumber""", [TIDAK_LENGKAP]).fetchall()]
+
+
 def jalankan(data: Data, folder: Path, kirim: Callable[[dict], None],
-             semua: bool = False, coba: bool = False) -> int:
-    """Mengirim tanggal yang berubah per kelompok; mengembalikan jumlah tanggal (terkirim/akan dikirim)."""
+             semua: bool = False, coba: bool = False, tahan=()) -> int:
+    """Mengirim tanggal yang berubah per kelompok; mengembalikan jumlah tanggal (terkirim/akan dikirim).
+
+    `tahan`: tanggal yang tidak dikirim sama sekali (tarikan tidak lengkap). Supabase dan salinan
+    terkirim tetap memegang isi lama tanggal itu; begitu tarikan lengkap dimuat, tanggalnya terkirim.
+    """
     if data[0].is_empty() or data[1].is_empty():
         # Tanpa ini, gudang kosong membuat semua tanggal "berubah" dan Supabase dikosongkan.
         raise RuntimeError("hasil hitungan kosong: tidak ada baris Mangga Manalagi di gudang, tidak dikirim")
@@ -219,6 +239,10 @@ def jalankan(data: Data, folder: Path, kirim: Callable[[dict], None],
     if semua and lama is not None:
         # tanggal yang hanya ada di salinan lama juga dikirim (kosong) supaya terhapus di Supabase
         berubah = sorted(set(berubah) | set(lama[0]["tanggal"].to_list()) | set(lama[1]["tanggal"].to_list()))
+    if tahan:
+        ditahan = sorted(set(berubah) & set(tahan))
+        berubah = [t for t in berubah if t not in set(tahan)]
+        log.warning("ditahan (tarikan tidak lengkap, tidak dikirim): %s", [t.isoformat() for t in ditahan])
     if not semua:
         for t, teks in rincian_perubahan(data, lama, berubah).items():
             log.info("tanggal lama berubah %s: %s", t, teks)
@@ -258,13 +282,15 @@ def main(argv: list[str] | None = None) -> int:
     )
     try:
         with duckdb.connect(str(GUDANG), read_only=True) as con:
-            baris, harian = hitung(con, MULAI_SUPABASE)
+            kecuali = tarikan_tidak_lengkap(con)
+            baris, harian = hitung(con, MULAI_SUPABASE, kecuali)
         data = untuk_dikirim(baris, harian)
         url, kunci = baca_kunci(ENV)
         tujuan = folder_terkirim(TERKIRIM, url)
         log.info("tujuan: %s", urlparse(url).netloc)   # host saja, kunci tidak pernah ditulis
         kirim = (lambda _: None) if arg.coba else buat_pengirim(url, kunci)
-        jumlah = jalankan(data, tujuan, kirim, semua=arg.semua, coba=arg.coba)
+        jumlah = jalankan(data, tujuan, kirim, semua=arg.semua, coba=arg.coba,
+                          tahan=sorted({t for t, _ in kecuali}))
         if KIRIM_PER_WILAYAH and not arg.coba:
             n = kirim_daftar_wilayah(daftar_wilayah(baris),
                                      buat_pengirim(url, kunci, fungsi="ganti_pasar_wilayah"))

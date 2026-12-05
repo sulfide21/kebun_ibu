@@ -361,10 +361,99 @@ def test_supabase_mulai_8_nov_gudang_tetap(monkeypatch, tmp_path):
     monkeypatch.setattr(kirim_supabase, "LOG", tmp_path / "logs" / "k.log")
     dipakai = {}
 
-    def hitung_palsu(con, mulai=MULAI_GUDANG):
+    def hitung_palsu(con, mulai=MULAI_GUDANG, kecuali=()):
         dipakai.update(mulai)
         raise RuntimeError("berhenti di sini")
 
     monkeypatch.setattr(kirim_supabase, "hitung", hitung_palsu)
     assert kirim_supabase.main(["--coba"]) == 1
     assert dipakai == {"blibli": date(2026, 11, 8), "tokopedia": date(2026, 11, 8)}
+
+
+# --- 5 Des 2026: tarikan Tokopedia putus di halaman 55/100, separuh data dimuat "berhasil" dan terkirim ---
+
+def test_jalankan_menahan_tanggal_tarikan_tidak_lengkap(tmp_path):
+    kirim = PengirimPalsu()
+
+    assert jalankan(data_tanggal(5), tmp_path, kirim, tahan=[j(5)]) == 4
+    assert j(5).isoformat() not in kirim.tanggal
+    assert j(5) not in baca_terkirim(tmp_path)[0]["tanggal"].to_list()
+
+    # tarikan lengkap dimuat sesudahnya: tanggal itu terkirim
+    kirim = PengirimPalsu()
+    assert jalankan(data_tanggal(5), tmp_path, kirim) == 1
+    assert kirim.tanggal == [j(5).isoformat()]
+
+
+def test_tanggal_ditahan_tidak_dikosongkan_di_supabase(tmp_path):
+    # j(3) sudah terkirim lengkap kemarin; hari ini barisnya berubah karena tarikan ulang yang putus
+    jalankan(data_tanggal(5), tmp_path, PengirimPalsu())
+    kirim = PengirimPalsu()
+
+    assert jalankan(data_tanggal(5, harga=12_000), tmp_path, kirim, tahan=[j(3)]) == 4
+    assert j(3).isoformat() not in kirim.tanggal
+    assert jalankan(data_tanggal(5, harga=12_000), tmp_path, PengirimPalsu(), semua=True, tahan=[j(3)]) == 4
+
+
+def test_tarikan_tidak_lengkap_dibaca_dari_muatan_terakhir():
+    import duckdb
+    from kirim_supabase import tarikan_tidak_lengkap
+    from run import TIDAK_LENGKAP
+
+    con = duckdb.connect()
+    assert tarikan_tidak_lengkap(con) == []          # gudang tanpa pipeline_runs
+    con.execute("CREATE TABLE pipeline_runs (mulai TIMESTAMP, sumber VARCHAR, tanggal DATE, "
+                "baris_dimuat BIGINT, status VARCHAR, pesan_galat VARCHAR)")
+    con.executemany("INSERT INTO pipeline_runs VALUES (?, ?, ?, ?, ?, ?)", [
+        ("2026-01-05 15:04", "tokopedia", j(5), 3053, "sebagian", f"{TIDAK_LENGKAP}: halaman 55"),
+        ("2026-01-05 15:04", "blibli", j(5), 1880, "berhasil", None),
+        ("2026-01-04 06:00", "tokopedia", j(4), 3000, "sebagian", TIDAK_LENGKAP),
+        ("2026-01-04 12:00", "tokopedia", j(4), 5700, "berhasil", None),       # diganti tarikan lengkap
+        ("2026-01-03 06:00", "tokopedia", j(3), 2000, "sebagian", TIDAK_LENGKAP),
+        ("2026-01-03 12:00", "tokopedia", j(3), 0, "gagal", "data mentah kosong"),  # gagal: gudang tetap
+        ("2026-01-02 10:00", "tokopedia", j(2), 5600, "sebagian", "data dari data_lake_vps (tanpa halaman varian)"),
+    ])
+
+    assert tarikan_tidak_lengkap(con) == [(j(3), "tokopedia"), (j(5), "tokopedia")]
+    con.close()
+
+
+def test_hitung_tanpa_baris_tarikan_tidak_lengkap(buat_gudang):
+    con = buat_gudang([
+        {"tanggal": j(1), "produk_key": "a", "harga_per_kg": 10_000, "sumber": "tokopedia"},
+        {"tanggal": j(2), "produk_key": "a", "harga_per_kg": 10_000, "sumber": "tokopedia"},
+        {"tanggal": j(2), "produk_key": "b", "harga_per_kg": 20_000, "sumber": "blibli"},
+    ])
+
+    baris, _ = hitung(con, MULAI_TES, kecuali=[(j(2), "tokopedia")])
+
+    assert sorted(zip(baris["tanggal"], baris["sumber"])) == [(j(1), "tokopedia"), (j(2), "blibli")]
+
+
+def test_main_menahan_tanggal_tarikan_tidak_lengkap(monkeypatch, tmp_path):
+    import duckdb
+    import kirim_supabase
+
+    gudang = tmp_path / "g.duckdb"
+    duckdb.connect(str(gudang)).close()
+    monkeypatch.setattr(kirim_supabase, "GUDANG", gudang)
+    monkeypatch.setattr(kirim_supabase, "LOG", tmp_path / "logs" / "k.log")
+    monkeypatch.setattr(kirim_supabase, "TERKIRIM", tmp_path / "terkirim")
+    monkeypatch.setattr(kirim_supabase, "baca_kunci", lambda env: ("http://127.0.0.1:9", "x"))
+    monkeypatch.setattr(kirim_supabase, "tarikan_tidak_lengkap", lambda con: [(j(2), "tokopedia")])
+    dicatat = {}
+
+    def hitung_palsu(con, mulai, kecuali=()):
+        dicatat["kecuali"] = list(kecuali)
+        return pl.DataFrame(), pl.DataFrame()
+
+    def jalankan_palsu(data, folder, kirim, semua=False, coba=False, tahan=()):
+        dicatat["tahan"] = list(tahan)
+        return 0
+
+    monkeypatch.setattr(kirim_supabase, "hitung", hitung_palsu)
+    monkeypatch.setattr(kirim_supabase, "untuk_dikirim", lambda b, h: (b, h))
+    monkeypatch.setattr(kirim_supabase, "jalankan", jalankan_palsu)
+
+    assert kirim_supabase.main(["--coba"]) == 0
+    assert dicatat == {"kecuali": [(j(2), "tokopedia")], "tahan": [j(2)]}

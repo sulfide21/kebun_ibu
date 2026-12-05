@@ -29,7 +29,10 @@ MIN_DATA = 3             # minimal hari berdata dalam jendela sebelum produk din
 MAKS_JEDA_HARI = 30      # indeks berantai: pengamatan sebelumnya paling lama sekian hari
 
 
-def _sql_sumber(mulai: dict[str, date]) -> str:
+def _sql_sumber(mulai: dict[str, date], kecuali=()) -> str:
+    """`kecuali`: (tanggal, sumber) yang tidak dihitung, misalnya tarikan yang putus di tengah."""
+    tanpa = "".join(f" AND NOT (sumber = '{s}' AND tanggal = DATE '{t:%Y-%m-%d}')"
+                    for t, s in kecuali if s in mulai)
     return f"""
 SELECT tanggal, sumber, produk_key, nama, nama_toko, kota, kabkota_kode, provinsi_kode,
        harga, berat_gram, harga_per_kg, terjual_min
@@ -37,15 +40,15 @@ FROM v_produk
 WHERE jenis_buah = 'mangga' AND nama ILIKE '%manalagi%'
   AND opsi_default AND NOT olahan AND harga_per_kg IS NOT NULL
   AND ((sumber = 'blibli'    AND tanggal >= DATE '{mulai['blibli']}')
-    OR (sumber = 'tokopedia' AND tanggal >= DATE '{mulai['tokopedia']}'))
+    OR (sumber = 'tokopedia' AND tanggal >= DATE '{mulai['tokopedia']}')){tanpa}
 """
 
 
-def _sql_baris(mulai: dict[str, date]) -> str:
+def _sql_baris(mulai: dict[str, date], kecuali=()) -> str:
     """Langkah 1a: tabel `baris` (satu baris per produk per hari)."""
     return f"""
 CREATE TEMP TABLE baris AS
-WITH df AS ({_sql_sumber(mulai)}),
+WITH df AS ({_sql_sumber(mulai, kecuali)}),
 w AS (
     SELECT *,
         lag(harga_per_kg) OVER per_produk                   AS harga_sebelumnya,
@@ -116,10 +119,12 @@ FROM f
 
 
 def hitung(con: duckdb.DuckDBPyConnection,
-           mulai: dict[str, date] = MULAI_GUDANG) -> tuple[pl.DataFrame, pl.DataFrame]:
-    """(baris, harian) dari `v_produk`. Tabel temp: boleh di koneksi read_only."""
+           mulai: dict[str, date] = MULAI_GUDANG,
+           kecuali: list[tuple[date, str]] | tuple = ()) -> tuple[pl.DataFrame, pl.DataFrame]:
+    """(baris, harian) dari `v_produk`, tanpa baris (tanggal, sumber) di `kecuali`.
+    Tabel temp: boleh di koneksi read_only."""
     con.execute("DROP TABLE IF EXISTS temp.harian; DROP TABLE IF EXISTS temp.baris")
-    con.execute(_sql_baris(mulai))
+    con.execute(_sql_baris(mulai, kecuali))
     con.register("anggota", wilayah.anggota())
     try:
         con.execute(_SQL_HARIAN)
