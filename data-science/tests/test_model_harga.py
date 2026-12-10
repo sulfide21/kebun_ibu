@@ -163,7 +163,8 @@ def test_tambah_prediksi_cuaca_bolong_tetap_jalan():
     fitur = cuaca_fitur_untuk(baris).with_columns(
         pl.when(pl.col("tanggal") >= date(2026, 11, 16)).then(None).otherwise(pl.col("hujan_7h")).alias("hujan_7h"))
     hasil = tambah_prediksi(baris.drop("hujan_7h", "hujan_30h", "suhu_7h"), fitur)
-    assert hasil["harga_prediksi"].null_count() == 0
+    ada_kemarin = hasil["harga_sebelumnya"].is_not_null()
+    assert hasil["harga_prediksi"].filter(ada_kemarin).null_count() == 0
     assert hasil.height == baris.height
 
 
@@ -197,7 +198,7 @@ def test_prediksi_harian_meminta_cuaca_30_hari_sebelumnya(tmp_path):
     hasil = prediksi_harian(baris, tmp_path / "cuaca.parquet", get=palsu)
     assert palsu.params["start_date"] == "2026-10-09"
     assert palsu.params["end_date"] == "2026-11-10"
-    assert hasil["harga_prediksi"].null_count() == 0
+    assert hasil["harga_prediksi"].filter(hasil["harga_sebelumnya"].is_not_null()).null_count() == 0
 
 
 def test_salinan_cuaca_rusak_tidak_menghentikan_kirim(tmp_path):
@@ -243,3 +244,15 @@ def test_koreksi_duan_rata_rata_tebakan_mendekati_rata_rata_asli():
                                pl.lit(10).cast(pl.Int64).alias("terjual_min"))
     tebak = prediksi(latih(baris), baris)
     assert abs(tebak.mean() / baris["harga_per_kg"].mean() - 1) < 0.02
+
+
+def test_tanpa_harga_kemarin_tidak_ditebak():
+    """Pilihan pengguna 10 Des: hari pertama sebuah produk (belum ada harga kemarin) tidak ditebak,
+    supaya garis B tidak meleset -15% di hari pertama rentang."""
+    baris = baris_buatan(TIGA_PRODUK)
+    fitur = cuaca_fitur_untuk(baris)
+    hasil = tambah_prediksi(baris.drop("hujan_7h", "hujan_30h", "suhu_7h"), fitur)
+    tanpa = hasil["harga_sebelumnya"].is_null()
+    assert tanpa.sum() == 3                                       # hari pertama 3 produk
+    assert hasil["harga_prediksi"].filter(tanpa).null_count() == 3
+    assert hasil["harga_prediksi"].filter(~tanpa).null_count() == 0

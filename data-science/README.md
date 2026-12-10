@@ -136,7 +136,7 @@ Sebelum dikirim, `model_harga.py` menambah kolom `harga_prediksi` (garis prediks
 `warehouse/cuaca.parquet`, dipakai kalau pengambilan gagal), lalu model Ridge pada
 log(harga per kg) dilatih ulang pada semua baris. Karena dilatih ulang, tebakan tanggal lama ikut
 berubah dan semua tanggal terkirim ulang. Tanpa cuaca sama sekali, kolom itu dikirim kosong dan
-harga tetap terkirim. Rancangan: `docs/superpowers/specs/2026-12-05-prediksi-harga-design.md`.
+harga tetap terkirim. Dokumentasi dan akurasi: `docs/model-prediksi-harga.md`.
 
 ## Susunan folder
 
@@ -149,6 +149,7 @@ harga tetap terkirim. Rancangan: `docs/superpowers/specs/2026-12-05-prediksi-har
 | `dashboard_manalagi.py` | SQL hitungan dashboard Manalagi (satu salinan) |
 | `kirim_supabase.py` | kirim tanggal yang berubah ke Supabase |
 | `model_harga.py` | cuaca Open-Meteo + model Ridge harga per kg (`harga_prediksi`) |
+| `evaluasi_model.py` | uji akurasi model 70/20/10 urut tanggal (`docs/model-prediksi-harga.md`) |
 | `evaluasi_asal.py` | ketepatan aturan asal lokal/impor |
 | `tests/` | pytest; `tests/fixtures/` berisi JSON asli kecil |
 | `data_lake/`, `warehouse/`, `logs/` | data lokal, **tidak masuk git** |

@@ -208,3 +208,9 @@ dilatih ulang di latih + uji. Akurasi = 100% − MAPE (rata-rata selisih persen 
 **Catatan untuk laporan:** model masih sedikit di bawah pembanding "harga kemarin" (harga toko
 jarang berubah). Pada data penuh, garis B berjarak ≤5% dari garis A di 32 dari 33 hari; 8 Nov
 −15,3% karena hari pertama belum punya harga kemarin.
+
+**Sesudahnya (10 Des, pilihan pengguna "kosongkan"):** baris tanpa harga kemarin tetap ikut melatih
+tapi `harga_prediksi`-nya kosong (garis B mulai 9 Nov). Dinilai pada baris yang ditebak: uji 96,3%,
+uji akhir 96,8% (`data-science/evaluasi_model.py`). Dokumentasi lengkap untuk laporan:
+`docs/model-prediksi-harga.md` (rujukan ke-4: Duan, 1983, JASA 78(383), 605–610,
+https://doi.org/10.2307/2288126).

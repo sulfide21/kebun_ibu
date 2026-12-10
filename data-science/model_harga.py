@@ -121,7 +121,7 @@ def _masukan(baris: pl.DataFrame) -> pl.DataFrame:
     )
 
 
-def latih(baris: pl.DataFrame) -> Pipeline:
+def latih(baris: pl.DataFrame, alpha: float = ALPHA) -> Pipeline:
     """Ridge pada log(harga_per_kg). `baris` sudah bercuaca (gabung_cuaca). Cuaca kosong diisi median.
 
     exp(tebakan log) mendekati median/rata-rata geometrik, padahal garis A rata-rata biasa; faktor
@@ -132,7 +132,7 @@ def latih(baris: pl.DataFrame) -> Pipeline:
             ("kategori", OneHotEncoder(handle_unknown="ignore"), FITUR_KATEGORI),
             ("angka", make_pipeline(SimpleImputer(strategy="median"), StandardScaler()), FITUR_ANGKA),
         ])),
-        ("ridge", Ridge(alpha=ALPHA)),
+        ("ridge", Ridge(alpha=alpha)),
     ])
     x = _masukan(baris)
     y = np.log(baris["harga_per_kg"].cast(pl.Float64).to_numpy())
@@ -149,13 +149,18 @@ def prediksi(model: Pipeline, baris: pl.DataFrame) -> pl.Series:
 
 def tambah_prediksi(baris: pl.DataFrame, fitur: pl.DataFrame | None) -> pl.DataFrame:
     """`baris` + kolom harga_prediksi. Tanpa cuaca, tanpa baris, atau model galat: kolom null,
-    supaya pengiriman harga tetap jalan (garis prediksi saja yang tidak tampil)."""
+    supaya pengiriman harga tetap jalan (garis prediksi saja yang tidak tampil).
+    Baris tanpa harga kemarin (`harga_sebelumnya` null) selalu null."""
     kosong = baris.with_columns(pl.lit(None, pl.Float64).alias("harga_prediksi"))
     if fitur is None or baris.is_empty():
         return kosong
     try:
         lengkap = gabung_cuaca(baris, fitur)
-        return baris.with_columns(prediksi(latih(lengkap), lengkap))
+        tebak = prediksi(latih(lengkap), lengkap)
+        # Pilihan pengguna 10 Des: baris tanpa harga kemarin (hari pertama produk) tetap ikut melatih,
+        # tapi tidak ditebak; tanpa itu tebakannya meleset jauh (8 Nov: garis B -15%).
+        return baris.with_columns(
+            pl.when(pl.col("harga_sebelumnya").is_not_null()).then(tebak).alias("harga_prediksi"))
     except Exception:
         log.exception("model harga gagal; harga_prediksi dikosongkan")
         return kosong
