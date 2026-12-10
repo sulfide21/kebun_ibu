@@ -1,6 +1,6 @@
 # Garis prediksi model di grafik "Lonjakan pasar": rancangan
 
-Tanggal: 5 Des 2026. Status: **rancangan, belum dibangun.** Fitur 2 di `docs/fitur-yang-perlu-dibuat.md`.
+Tanggal: 5 Des 2026, dijawab 10 Des 2026. Status: **rancangan disetujui, dibangun mulai 10 Des.** Fitur 2 di `docs/fitur-yang-perlu-dibuat.md`.
 
 ## 1. Maksud
 
@@ -48,7 +48,7 @@ Sisa dokumen ini menganggap **cara 1**.
 - Masukan: tabel `baris` dari `dashboard_manalagi.hitung(con, MULAI_SUPABASE)`
   (satu baris per produk per hari).
 - **Target:** `log(harga_per_kg)` (harga condong ke kanan; tebakan dikembalikan dengan `exp`).
-- **Masukan model (usulan, sesuaikan dengan hasil eksplorasi pengguna):**
+- **Masukan model (8 usulan, disetujui pengguna 10 Des):**
   - `sumber` (Blibli/Tokopedia), one-hot;
   - `provinsi_kode`, one-hot, kosong = kategori sendiri;
   - `berat_gram`;
@@ -71,7 +71,7 @@ Pembanding yang tidak dipakai: NASA POWER (4 hari terakhir masih kosong, jeda ±
 BMKG Data Online (unduh manual 1 bulan per kali, maks. 2 tahun terakhir).
 
 - Variabel harian: `temperature_2m_mean`, `precipitation_sum`, `timezone=Asia/Jakarta`.
-- **Lokasi: satu titik sentra mangga Jatim (Pasuruan), keputusan Claude.** Alasan: hujan
+- **Lokasi: satu titik sentra mangga Jatim (Pasuruan), disetujui pengguna 10 Des.** Alasan: hujan
   memengaruhi panen di kebun, bukan di kota penjual; penjual di kota lain umumnya mengambil
   dari Jatim. Alternatif (cuaca per provinsi penjual) ada di bagian 9.
 - **Masukan model, semuanya dari hari-hari SEBELUM tanggal harga** (efek hujan ke harga tertunda):
@@ -143,12 +143,43 @@ BMKG Data Online (unduh manual 1 bulan per kali, maks. 2 tahun terakhir).
 - SARIMAX / model deret waktu: ditolak 5 Des (data terlalu pendek); bisa ditinjau lagi setelah
   ±2–3 bulan data harga.
 
-## 9. Yang masih terbuka
+## 9. Jawaban pertanyaan terbuka (10 Des 2026)
 
-1. Masukan model (5.1) dicocokkan dengan hasil eksplorasi data pengguna.
-2. Centang mati atau menyala saat halaman dibuka (usulan: mati).
-3. Lokasi cuaca: satu titik Pasuruan (usulan) atau per provinsi penjual (lebih rumit: butuh
-   koordinat tiap provinsi dan 1 permintaan per provinsi).
+1. Masukan model: **8 usulan di 5.1 dipakai apa adanya.** Yang tidak berguna dibuang setelah
+   latih/uji.
+2. Centang garis B: **mati saat halaman dibuka.**
+3. Lokasi cuaca: **satu titik Pasuruan.**
+
+Data saat dijawab: 33 hari (8 Nov–10 Des), sudah melewati batas tunggu 30 hari.
 
 Perkiraan: sekitar 4–5 jam termasuk tes (3–4 jam model + situs, ±1 jam cuaca), ditambah waktu
 migrasi dan kirim ulang.
+
+## 10. Rujukan (untuk laporan)
+
+Dicatat 10 Des atas pilihan pengguna (opsi B: bangun sambil mencatat rujukan). Belum ada jurnal
+yang meneliti pengaruh cuaca ke **harga mangga**; rujukan 2 dipakai sebagai dasar memakai cuaca
+sebagai masukan regresi harga, bukan sebagai pembanding hasil.
+
+1. **Regresi harga buah di toko online dari ciri produk dan toko (dasar 5.1).**
+   Wang, H. H., Han, X., Jiang, Y., & Wu, G. (2022). Revealed consumers' preferences for fresh
+   produce attributes in Chinese online markets: A case of domestic and imported apples.
+   *PLoS ONE*, 17(6), e0270257. https://doi.org/10.1371/journal.pone.0270257
+   - Regresi harga hedonik; target harga apel per kg (yuan/kg) di JD.com; masukan: asal daerah,
+     varietas, ukuran, label, skor toko/layanan/pengiriman, ulasan, penanda dua mingguan.
+   - 8.200 baris, 26 Nov–31 Des 2018 (±5 minggu); mirip ukuran dan lama data kita.
+   - Kemiripan: asal daerah ↔ `provinsi_kode`; ciri toko ↔ `sumber`; penanda waktu ↔ `hari_ke`.
+2. **Cuaca sebagai masukan regresi harga pangan, dengan jeda waktu (dasar 5.2).**
+   Singh, N., & Shandilya, L. K. (2025, 21 Mei). Impact of weather anomalies on vegetable prices
+   in India. *RBI Bulletin*, Reserve Bank of India.
+   https://rbi.org.in/Scripts/BS_ViewBulletin.aspx?Id=23390
+   - Regresi linear berganda; target perubahan bulanan indeks harga sayur; masukan: simpangan
+     hujan dan suhu (diberi jeda 1–2 bulan), pasokan pasar.
+   - Data bulanan Apr 2014–Mar 2024; R² 0,48; pengaruh rata-rata hujan ±1,24 dan suhu ±1,30
+     poin persen.
+   - Kemiripan: cuaca diambil dari waktu **sebelum** harga (`hujan_7h`, `hujan_30h`, `suhu_7h`).
+3. **Algoritma Ridge (dasar 5.1).**
+   Hoerl, A. E., & Kennard, R. W. (1970). Ridge regression: Biased estimation for nonorthogonal
+   problems. *Technometrics*, 12(1), 55–67. https://doi.org/10.1080/00401706.1970.10488634
+   - Dipakai karena masukan saling berkaitan (mis. `hujan_7h` dan `hujan_30h`, provinsi dan
+     sumber); Ridge menahan koefisien supaya tidak melonjak.
