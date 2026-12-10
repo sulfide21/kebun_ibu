@@ -27,11 +27,14 @@ LINTANG = -7.65   # Pasuruan
 BUJUR = 112.91
 HARI_CUACA = 30   # cuaca diambil sejak 30 hari sebelum tanggal harga pertama (jendela hujan_30h)
 
-# Masukan model (spec 5.1, disetujui pengguna 10 Des).
+# Masukan model (spec 5.1, disetujui pengguna 10 Des). Opsi A (10 Des, sesudah uji 70/20/10):
+# + identitas toko dan harga kemarin produk itu (`harga_sebelumnya` dari dashboard_manalagi).
 HARI_NOL = date(2026, 11, 8)   # hari_ke = 0 (situs mulai 8 Nov)
-FITUR_KATEGORI = ["sumber", "provinsi_kode"]
-FITUR_ANGKA = ["berat_gram", "terjual_min", "terjual_kosong", "hari_ke", "hujan_7h", "hujan_30h", "suhu_7h"]
+FITUR_KATEGORI = ["sumber", "provinsi_kode", "nama_toko"]
+FITUR_ANGKA = ["berat_gram", "terjual_min", "terjual_kosong", "hari_ke", "hujan_7h", "hujan_30h", "suhu_7h",
+               "log_harga_kemarin", "kemarin_kosong"]
 KOLOM_CUACA = ["hujan_7h", "hujan_30h", "suhu_7h"]
+ALPHA = 10.0   # dipilih di data uji 20% (1–7 Des) dari 0,01/0,1/1/10/100, uji 70/20/10 urut tanggal 10 Des
 
 
 def ambil_cuaca(mulai: date, akhir: date, get=requests.get) -> pl.DataFrame:
@@ -106,30 +109,42 @@ def _masukan(baris: pl.DataFrame) -> pl.DataFrame:
     return baris.select(
         pl.col("sumber"),
         pl.col("provinsi_kode").fill_null("kosong"),
+        pl.col("nama_toko").fill_null("kosong"),
         pl.col("berat_gram").cast(pl.Float64),
         pl.col("terjual_min").fill_null(0).cast(pl.Float64),
         pl.col("terjual_min").is_null().cast(pl.Float64).alias("terjual_kosong"),
         (pl.col("tanggal") - pl.lit(HARI_NOL)).dt.total_days().cast(pl.Float64).alias("hari_ke"),
         *[pl.col(k).cast(pl.Float64) for k in KOLOM_CUACA],
+        # Hari pertama sebuah produk tidak punya harga kemarin: diisi median oleh SimpleImputer + penanda.
+        pl.col("harga_sebelumnya").cast(pl.Float64).log().alias("log_harga_kemarin"),
+        pl.col("harga_sebelumnya").is_null().cast(pl.Float64).alias("kemarin_kosong"),
     )
 
 
 def latih(baris: pl.DataFrame) -> Pipeline:
-    """Ridge pada log(harga_per_kg). `baris` sudah bercuaca (gabung_cuaca). Cuaca kosong diisi median."""
+    """Ridge pada log(harga_per_kg). `baris` sudah bercuaca (gabung_cuaca). Cuaca kosong diisi median.
+
+    exp(tebakan log) mendekati median/rata-rata geometrik, padahal garis A rata-rata biasa; faktor
+    smearing Duan (1983) = rata-rata exp(sisaan) disimpan di `model.faktor_duan_` dan dipakai `prediksi`.
+    """
     model = Pipeline([
         ("masukan", ColumnTransformer([
             ("kategori", OneHotEncoder(handle_unknown="ignore"), FITUR_KATEGORI),
             ("angka", make_pipeline(SimpleImputer(strategy="median"), StandardScaler()), FITUR_ANGKA),
         ])),
-        ("ridge", Ridge(alpha=1.0)),
+        ("ridge", Ridge(alpha=ALPHA)),
     ])
-    model.fit(_masukan(baris), np.log(baris["harga_per_kg"].cast(pl.Float64).to_numpy()))
+    x = _masukan(baris)
+    y = np.log(baris["harga_per_kg"].cast(pl.Float64).to_numpy())
+    model.fit(x, y)
+    model.faktor_duan_ = float(np.mean(np.exp(y - model.predict(x))))
     return model
 
 
 def prediksi(model: Pipeline, baris: pl.DataFrame) -> pl.Series:
     """Tebakan harga per kg (rupiah, dibulatkan), sejajar dengan `baris`."""
-    return pl.Series("harga_prediksi", np.exp(model.predict(_masukan(baris)))).round(0)
+    faktor = getattr(model, "faktor_duan_", 1.0)
+    return pl.Series("harga_prediksi", np.exp(model.predict(_masukan(baris))) * faktor).round(0)
 
 
 def tambah_prediksi(baris: pl.DataFrame, fitur: pl.DataFrame | None) -> pl.DataFrame:

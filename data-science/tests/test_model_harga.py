@@ -111,15 +111,17 @@ def test_muat_cuaca_gagal_tanpa_salinan(tmp_path):
 
 def baris_buatan(produk: list[tuple], hari: int = 10, mulai: date = date(2026, 11, 8)) -> pl.DataFrame:
     """produk = [(produk_key, sumber, provinsi_kode, berat_gram, harga_per_kg)], tiap produk tiap hari.
+    Toko = "Toko <produk_key>"; harga_sebelumnya = harga hari sebelumnya (kosong di hari pertama).
     Cuaca dibuat berubah-ubah per hari supaya kolomnya tidak tetap."""
     isi = []
     for i in range(hari):
         for key, sumber, prov, berat, harga in produk:
             isi.append({"tanggal": mulai + timedelta(days=i), "produk_key": key, "sumber": sumber,
-                        "provinsi_kode": prov, "berat_gram": berat, "terjual_min": 10 if i % 2 else None,
-                        "harga_per_kg": harga, "hujan_7h": float(i), "hujan_30h": float(3 * i),
-                        "suhu_7h": 30.0 + i / 10})
-    return pl.DataFrame(isi, schema_overrides={"terjual_min": pl.Int64})
+                        "nama_toko": f"Toko {key}", "provinsi_kode": prov, "berat_gram": berat,
+                        "terjual_min": 10 if i % 2 else None, "harga_per_kg": harga,
+                        "harga_sebelumnya": harga if i else None,
+                        "hujan_7h": float(i), "hujan_30h": float(3 * i), "suhu_7h": 30.0 + i / 10})
+    return pl.DataFrame(isi, schema_overrides={"terjual_min": pl.Int64, "harga_sebelumnya": pl.Int64})
 
 
 TIGA_PRODUK = [("a", "blibli", "35", 1000, 30000), ("b", "tokopedia", "31", 2000, 50000),
@@ -136,9 +138,13 @@ def test_latih_prediksi_panjang_sama_dan_positif():
 
 
 def test_produk_harga_tetap_ditebak_dekat():
-    baris = baris_buatan([("a", "blibli", "35", 1000, 30000), ("b", "tokopedia", "31", 1000, 50000)])
+    # 60 hari: ALPHA dipilih untuk ±865 baris; pada 20 baris penahanannya terlalu kuat.
+    baris = baris_buatan([("a", "blibli", "35", 1000, 30000), ("b", "tokopedia", "31", 1000, 50000)], hari=60)
     tebak = prediksi(latih(baris), baris)
-    assert ((tebak / baris["harga_per_kg"] - 1).abs() < 0.10).all()
+    galat = (tebak / baris["harga_per_kg"] - 1).abs()
+    ada_kemarin = baris["harga_sebelumnya"].is_not_null()
+    assert (galat.filter(ada_kemarin) < 0.02).all()
+    assert (galat.filter(~ada_kemarin) < 0.15).all()   # hari pertama: tanpa harga kemarin
     assert (tebak == tebak.round(0)).all()   # dibulatkan ke rupiah
 
 
@@ -202,3 +208,38 @@ def test_salinan_cuaca_rusak_tidak_menghentikan_kirim(tmp_path):
     hasil = prediksi_harian(baris, berkas, get=GetPalsu(galat=OSError("putus")))
     assert hasil.height == baris.height
     assert hasil["harga_prediksi"].null_count() == baris.height
+
+
+# --- 10 Des, opsi A pengguna: harga kemarin + identitas toko; koreksi Duan untuk bias exp(log) ---
+
+def test_harga_kemarin_ikut_dipakai():
+    """Harga naik-turun acak (bukan tren waktu) tapi sama dengan harga kemarinnya: tebakan harus
+    mengikuti harga kemarin."""
+    isi = []
+    for i, harga in enumerate([40000, 20000, 60000, 25000, 55000, 30000, 50000, 22000, 58000, 35000] * 6):
+        isi.append({"tanggal": date(2026, 11, 8) + timedelta(days=i), "produk_key": "a", "sumber": "tokopedia",
+                    "nama_toko": "Toko A", "provinsi_kode": "35", "berat_gram": 1000, "terjual_min": 10,
+                    "harga_per_kg": harga, "harga_sebelumnya": harga, "hujan_7h": 1.0, "hujan_30h": 1.0,
+                    "suhu_7h": 30.0})
+    baris = pl.DataFrame(isi)
+    tebak = prediksi(latih(baris), baris)
+    assert tebak[2] > 1.8 * tebak[1]   # harga kemarin 60.000 vs 20.000
+
+
+def test_toko_beda_harga_beda():
+    """Dua toko dengan ciri lain sama persis (tanpa harga kemarin): toko mahal ditebak lebih mahal."""
+    baris = baris_buatan([("a", "tokopedia", "35", 1000, 30000), ("b", "tokopedia", "35", 1000, 50000)])
+    baris = baris.with_columns(pl.lit(None, pl.Int64).alias("harga_sebelumnya"))
+    tebak = prediksi(latih(baris), baris)
+    assert tebak.filter(baris["produk_key"] == "b").min() > tebak.filter(baris["produk_key"] == "a").max()
+
+
+def test_koreksi_duan_rata_rata_tebakan_mendekati_rata_rata_asli():
+    """Dua produk berciri sama persis (toko sama, tanpa harga kemarin) seharga 20.000 dan 60.000.
+    exp(rata-rata log) = rata-rata geometrik ±34.641 (13% di bawah 40.000); koreksi Duan
+    mengembalikan rata-rata tebakan ke rata-rata asli."""
+    baris = baris_buatan([("a", "tokopedia", "35", 1000, 20000), ("b", "tokopedia", "35", 1000, 60000)])
+    baris = baris.with_columns(pl.lit("Toko X").alias("nama_toko"), pl.lit(None, pl.Int64).alias("harga_sebelumnya"),
+                               pl.lit(10).cast(pl.Int64).alias("terjual_min"))
+    tebak = prediksi(latih(baris), baris)
+    assert abs(tebak.mean() / baris["harga_per_kg"].mean() - 1) < 0.02

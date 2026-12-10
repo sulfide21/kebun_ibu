@@ -183,3 +183,28 @@ sebagai masukan regresi harga, bukan sebagai pembanding hasil.
    problems. *Technometrics*, 12(1), 55–67. https://doi.org/10.1080/00401706.1970.10488634
    - Dipakai karena masukan saling berkaitan (mis. `hujan_7h` dan `hujan_30h`, provinsi dan
      sumber); Ridge menahan koefisien supaya tidak melonjak.
+
+## 11. Uji akurasi dan perubahan model (10 Des 2026)
+
+**Cara uji (pilihan pengguna):** 70% latih / 20% uji / 10% uji akhir, **urut tanggal** (bukan acak,
+supaya model tidak melihat hari depan). 33 hari: latih 8–30 Nov (623 baris), uji 1–7 Des (173),
+uji akhir 8–10 Des (69). Data uji dipakai memilih `alpha` Ridge; uji akhir dipakai sekali, model
+dilatih ulang di latih + uji. Akurasi = 100% − MAPE (rata-rata selisih persen per baris).
+
+| Model | Uji (20%) | Uji akhir (10%) |
+|---|---|---|
+| 8 masukan awal (alpha 1) | 66,8% (R² 0,42) | 76,6% (R² 0,47; bias −11%) |
+| **Opsi A + Duan (alpha 10)** | **94,0%** (R² 0,91; bias −1,9%) | **96,9%** (R² 0,995; bias 0,0%) |
+| Pembanding: median harga latih | 55,4% | 55,0% |
+| Pembanding: harga kemarin produk itu | 95,9% | 99,4% |
+
+**Perubahan (pilihan pengguna "opsi A"):**
+- Masukan tambahan: `nama_toko` (kategori, 40 toko) dan log `harga_sebelumnya` (harga produk itu
+  pada kemunculan sebelumnya) + penanda `kemarin_kosong`. Total 10 masukan.
+- Koreksi bias Duan (smearing, Duan 1983): tebakan × rata-rata exp(sisaan latih), karena
+  exp(tebakan log) mendekati median, sedangkan garis A rata-rata. (Temuan review 10 Des.)
+- `alpha` = 10, dipilih di data uji.
+
+**Catatan untuk laporan:** model masih sedikit di bawah pembanding "harga kemarin" (harga toko
+jarang berubah). Pada data penuh, garis B berjarak ≤5% dari garis A di 32 dari 33 hari; 8 Nov
+−15,3% karena hari pertama belum punya harga kemarin.
