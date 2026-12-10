@@ -29,10 +29,12 @@ import polars as pl
 from curl_cffi import requests
 
 from dashboard_manalagi import daftar_wilayah, hitung
+from model_harga import prediksi_harian
 from run import TIDAK_LENGKAP
 
 DASAR = Path(__file__).resolve().parent
 GUDANG = DASAR / "warehouse" / "harga_buah.duckdb"
+BERKAS_CUACA = GUDANG.parent / "cuaca.parquet"   # salinan cuaca Open-Meteo (model_harga.py)
 TERKIRIM = DASAR / "warehouse" / "terkirim"
 ENV = DASAR.parent / ".env.local"
 LOG = DASAR / "logs" / "kirim_supabase.log"
@@ -49,7 +51,7 @@ KIRIM_PER_WILAYAH = True
 # antara, tetap di laptop. Kolom yang belum ada di Supabase diabaikan jsonb_populate_recordset.
 KOLOM_BARIS = ["tanggal", "sumber", "produk_key", "nama_toko", "kota", "kabkota_kode",
                "provinsi_kode", "harga_per_kg", "terjual_min", "median_jendela", "rasio_jendela",
-               "lonjak_toko"]
+               "lonjak_toko", "harga_prediksi"]   # harga_prediksi: model_harga.py, 10 Des
 KOLOM_HARIAN = ["tanggal", "pasar", "wilayah", "jumlah_produk", "median", "indeks_berantai",
                 "median_rasio", "lonjak_pasar", "naik", "turun"]
 KUNCI = (["tanggal", "produk_key"], ["tanggal", "pasar", "wilayah"])   # primary key tabel Supabase
@@ -284,6 +286,8 @@ def main(argv: list[str] | None = None) -> int:
         with duckdb.connect(str(GUDANG), read_only=True) as con:
             kecuali = tarikan_tidak_lengkap(con)
             baris, harian = hitung(con, MULAI_SUPABASE, kecuali)
+        # Model dilatih ulang tiap kirim, jadi tebakan tanggal lama ikut berubah (spec prediksi-harga 5.3).
+        baris = prediksi_harian(baris, BERKAS_CUACA)
         data = untuk_dikirim(baris, harian)
         url, kunci = baca_kunci(ENV)
         tujuan = folder_terkirim(TERKIRIM, url)

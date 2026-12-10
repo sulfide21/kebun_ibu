@@ -131,6 +131,13 @@ terlambat ikut mengubah tanggal sesudahnya (indeks berantai, jendela 7 hari), ja
 juga terkirim. Kunci diambil dari `../.env.local` (Supabase **produksi**); untuk Supabase lokal
 isi env var `NEXT_PUBLIC_SUPABASE_URL` dan `SUPABASE_SERVICE_ROLE_KEY`. Log: `logs/kirim_supabase.log`.
 
+Sebelum dikirim, `model_harga.py` menambah kolom `harga_prediksi` (garis prediksi di grafik
+"Lonjakan pasar"): cuaca harian titik Pasuruan diambil dari Open-Meteo (salinan terakhir di
+`warehouse/cuaca.parquet`, dipakai kalau pengambilan gagal), lalu model Ridge pada
+log(harga per kg) dilatih ulang pada semua baris. Karena dilatih ulang, tebakan tanggal lama ikut
+berubah dan semua tanggal terkirim ulang. Tanpa cuaca sama sekali, kolom itu dikirim kosong dan
+harga tetap terkirim. Rancangan: `docs/superpowers/specs/2026-12-05-prediksi-harga-design.md`.
+
 ## Susunan folder
 
 | Folder / berkas | Isi |
@@ -141,6 +148,7 @@ isi env var `NEXT_PUBLIC_SUPABASE_URL` dan `SUPABASE_SERVICE_ROLE_KEY`. Log: `lo
 | `run.py` | merangkai extract → transform → load |
 | `dashboard_manalagi.py` | SQL hitungan dashboard Manalagi (satu salinan) |
 | `kirim_supabase.py` | kirim tanggal yang berubah ke Supabase |
+| `model_harga.py` | cuaca Open-Meteo + model Ridge harga per kg (`harga_prediksi`) |
 | `evaluasi_asal.py` | ketepatan aturan asal lokal/impor |
 | `tests/` | pytest; `tests/fixtures/` berisi JSON asli kecil |
 | `data_lake/`, `warehouse/`, `logs/` | data lokal, **tidak masuk git** |

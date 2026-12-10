@@ -5,7 +5,7 @@ Per 29 November 2026. Urut dari yang paling cepat selesai.
 | # | Fitur | Bagian | Perkiraan | Syarat mulai |
 |---|---|---|---|---|
 | 1 | Pesan balasan ke pembeli bisa diubah di Pengaturan | Website | **Kode selesai 5 Des** (lokal, 216 tes lulus) | Migrasi `20261205010000_templat_balasan.sql` di produksi + deploy |
-| 2 | Model regresi harga Manalagi per kg | Data | 1–2 hari | Data genap 30 hari (sekitar 6–9 Des 2026) |
+| 2 | Model regresi harga Manalagi per kg | Data | **Kode dibangun 10 Des** (branch `prediksi-harga`) | Migrasi `20261210000000_harga_prediksi.sql` di produksi + deploy + `kirim_supabase.py --semua` |
 | 3 | Buku panduan untuk pembeli dan Ibu | Dokumen | 1 hari | Website selesai + 2 keputusan (lihat bawah) |
 | 4 | Tarik Blibli tanpa laptop menyala | Data | belum tahu | Cara yang tidak diblokir Blibli belum ditemukan |
 
@@ -40,7 +40,8 @@ sampai pipeline selesai.
 algoritma, dan cara menilai model.
 
 **5 Des:** rancangan garis prediksi di grafik "Lonjakan pasar" ada di
-`docs/superpowers/specs/2026-12-05-prediksi-harga-design.md` (belum dibangun).
+`docs/superpowers/specs/2026-12-05-prediksi-harga-design.md`.
+**10 Des:** dibangun (rencana `docs/superpowers/plans/2026-12-10-prediksi-harga.md`); latih/uji menyusul.
 
 ## 3. Buku panduan untuk pembeli dan Ibu
 

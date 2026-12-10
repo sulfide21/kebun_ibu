@@ -10,6 +10,14 @@ from kirim_supabase import (
     tanggal_berubah, untuk_dikirim,
 )
 from tests.conftest import MULAI_TES
+from model_harga import tambah_prediksi
+
+
+@pytest.fixture(autouse=True)
+def tanpa_cuaca(monkeypatch):
+    """Tes main tidak boleh memanggil Open-Meteo: prediksi diganti kolom kosong."""
+    import kirim_supabase
+    monkeypatch.setattr(kirim_supabase, "prediksi_harian", lambda baris, berkas, get=None: tambah_prediksi(baris, None))
 
 
 def j(hari: int) -> date:
@@ -19,7 +27,8 @@ def j(hari: int) -> date:
 def data_dari(buat_gudang, harga: dict[tuple[str, int], int]):
     """Data siap kirim dari {(produk_key, hari Januari): harga_per_kg}."""
     con = buat_gudang([{"tanggal": j(h), "produk_key": k, "harga_per_kg": v} for (k, h), v in harga.items()])
-    return untuk_dikirim(*hitung(con, MULAI_TES))
+    baris, harian = hitung(con, MULAI_TES)
+    return untuk_dikirim(tambah_prediksi(baris, None), harian)
 
 
 def datar(produk: str, hari) -> dict:
@@ -112,8 +121,9 @@ def data_tanggal(n: int, harga: int = 10_000):
         "nama_toko": ["Toko"] * n, "kota": ["Jakarta"] * n,
         "kabkota_kode": ["31.75"] * n, "provinsi_kode": ["31"] * n, "harga_per_kg": [harga] * n,
         "terjual_min": [None] * n, "median_jendela": [None] * n, "rasio_jendela": [None] * n,
-        "lonjak_toko": [False] * n,
-    }, schema_overrides={"terjual_min": pl.Int64, "median_jendela": pl.Float64, "rasio_jendela": pl.Float64})
+        "lonjak_toko": [False] * n, "harga_prediksi": [None] * n,
+    }, schema_overrides={"terjual_min": pl.Int64, "median_jendela": pl.Float64, "rasio_jendela": pl.Float64,
+                         "harga_prediksi": pl.Float64})
     harian = pl.DataFrame({
         "tanggal": tanggal, "pasar": ["semua"] * n, "wilayah": ["semua"] * n, "jumlah_produk": [1] * n,
         "median": [float(harga)] * n, "indeks_berantai": [float(harga)] * n, "median_rasio": [None] * n,
@@ -282,7 +292,8 @@ from kirim_supabase import kirim_daftar_wilayah  # noqa: E402
 def test_saklar_mati_hanya_semua(buat_gudang):
     con = buat_gudang([{"tanggal": j(h), "produk_key": "a", "harga_per_kg": 10_000,
                         "kabkota_kode": "35.78", "provinsi_kode": "35"} for h in (1, 2)])
-    hasil = hitung(con, MULAI_TES)
+    baris, harian = hitung(con, MULAI_TES)
+    hasil = (tambah_prediksi(baris, None), harian)
     assert set(untuk_dikirim(*hasil, per_wilayah=False)[1]["wilayah"]) == {"semua"}
     assert {"semua", "35", "35.78"} <= set(untuk_dikirim(*hasil, per_wilayah=True)[1]["wilayah"])
 
@@ -457,3 +468,59 @@ def test_main_menahan_tanggal_tarikan_tidak_lengkap(monkeypatch, tmp_path):
 
     assert kirim_supabase.main(["--coba"]) == 0
     assert dicatat == {"kecuali": [(j(2), "tokopedia")], "tahan": [j(2)]}
+
+
+# --- 10 Des 2026: kolom harga_prediksi dari model_harga.py (spec prediksi-harga 5.3) ---
+
+def test_kolom_baris_memuat_harga_prediksi(buat_gudang):
+    con = buat_gudang([{"tanggal": j(h), "produk_key": "a", "harga_per_kg": 10_000} for h in range(1, 4)])
+    baris, harian = hitung(con, MULAI_TES)
+    baris = baris.with_columns(pl.lit(9_500.0).alias("harga_prediksi"))
+
+    dikirim = untuk_dikirim(baris, harian)[0]
+    assert "harga_prediksi" in KOLOM_BARIS
+    assert dikirim["harga_prediksi"].to_list() == [9_500.0] * 3
+
+
+def test_main_menambah_prediksi_sesudah_hitung(monkeypatch, tmp_path):
+    import duckdb
+    import kirim_supabase
+
+    gudang = tmp_path / "g.duckdb"
+    duckdb.connect(str(gudang)).close()
+    monkeypatch.setattr(kirim_supabase, "GUDANG", gudang)
+    monkeypatch.setattr(kirim_supabase, "LOG", tmp_path / "logs" / "k.log")
+    monkeypatch.setattr(kirim_supabase, "TERKIRIM", tmp_path / "terkirim")
+    monkeypatch.setattr(kirim_supabase, "baca_kunci", lambda env: ("http://127.0.0.1:9", "x"))
+    monkeypatch.setattr(kirim_supabase, "tarikan_tidak_lengkap", lambda con: [])
+    dari_hitung = pl.DataFrame({"tanggal": [j(1)], "produk_key": ["a"]})
+    dicatat = {}
+
+    def prediksi_palsu(baris, berkas, get=None):
+        dicatat.setdefault("panggil", []).append((baris, berkas))
+        return baris.with_columns(pl.lit(123.0).alias("harga_prediksi"))
+
+    def jalankan_palsu(data, folder, kirim, semua=False, coba=False, tahan=()):
+        dicatat["dikirim"] = data[0]
+        return 0
+
+    monkeypatch.setattr(kirim_supabase, "hitung", lambda con, mulai, kecuali=(): (dari_hitung, pl.DataFrame()))
+    monkeypatch.setattr(kirim_supabase, "prediksi_harian", prediksi_palsu)
+    monkeypatch.setattr(kirim_supabase, "untuk_dikirim", lambda b, h: (b, h))
+    monkeypatch.setattr(kirim_supabase, "jalankan", jalankan_palsu)
+
+    assert kirim_supabase.main(["--coba"]) == 0
+    [(baris, berkas)] = dicatat["panggil"]
+    assert baris.equals(dari_hitung)
+    assert berkas == kirim_supabase.BERKAS_CUACA
+    assert berkas == kirim_supabase.DASAR / "warehouse" / "cuaca.parquet"
+    assert dicatat["dikirim"]["harga_prediksi"].to_list() == [123.0]
+
+
+def test_salinan_tanpa_harga_prediksi_dianggap_lama(tmp_path):
+    from kirim_supabase import BERKAS
+    lama = [k for k in KOLOM_BARIS if k != "harga_prediksi"]
+    pl.DataFrame({k: [None] for k in lama}).write_parquet(tmp_path / BERKAS[0])
+    pl.DataFrame({k: [None] for k in KOLOM_HARIAN}).write_parquet(tmp_path / BERKAS[1])
+
+    assert baca_terkirim(tmp_path) is None
