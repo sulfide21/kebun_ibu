@@ -85,8 +85,13 @@ def muat_cuaca(mulai: date, akhir: date, berkas: Path, get=requests.get) -> pl.D
             return pl.read_parquet(berkas)
         log.warning("cuaca gagal diambil (%s) dan belum ada salinan; prediksi dikosongkan", e)
         return None
-    berkas.parent.mkdir(parents=True, exist_ok=True)
-    cuaca.write_parquet(berkas)
+    try:   # tulis lewat berkas sementara, supaya salinan tidak terpotong kalau laptop mati di tengah
+        berkas.parent.mkdir(parents=True, exist_ok=True)
+        sementara = berkas.with_suffix(".sementara")
+        cuaca.write_parquet(sementara)
+        sementara.replace(berkas)
+    except OSError as e:
+        log.warning("salinan cuaca gagal ditulis (%s); cuaca hari ini tetap dipakai", e)
     return cuaca
 
 
@@ -145,6 +150,11 @@ def prediksi_harian(baris: pl.DataFrame, berkas: Path, get=requests.get) -> pl.D
     """Dipanggil kirim_supabase.py: ambil cuaca (salinan di `berkas`), latih, tambah harga_prediksi."""
     if baris.is_empty():
         return tambah_prediksi(baris, None)
-    mulai = baris["tanggal"].min() - timedelta(days=HARI_CUACA)
-    cuaca = muat_cuaca(mulai, baris["tanggal"].max(), berkas, get)
-    return tambah_prediksi(baris, None if cuaca is None else fitur_cuaca(cuaca))
+    try:   # apa pun yang gagal di sini (mis. salinan rusak) tidak boleh menghentikan kiriman harga
+        mulai = baris["tanggal"].min() - timedelta(days=HARI_CUACA)
+        cuaca = muat_cuaca(mulai, baris["tanggal"].max(), berkas, get)
+        fitur = None if cuaca is None else fitur_cuaca(cuaca)
+    except Exception:
+        log.exception("cuaca tidak bisa dipakai; harga_prediksi dikosongkan")
+        fitur = None
+    return tambah_prediksi(baris, fitur)

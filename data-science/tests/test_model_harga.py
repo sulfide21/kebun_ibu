@@ -192,3 +192,13 @@ def test_prediksi_harian_meminta_cuaca_30_hari_sebelumnya(tmp_path):
     assert palsu.params["start_date"] == "2026-10-09"
     assert palsu.params["end_date"] == "2026-11-10"
     assert hasil["harga_prediksi"].null_count() == 0
+
+
+def test_salinan_cuaca_rusak_tidak_menghentikan_kirim(tmp_path):
+    """Temuan review 10 Des: salinan parquet terpotong + Open-Meteo gagal → kolom kosong, bukan galat."""
+    berkas = tmp_path / "cuaca.parquet"
+    berkas.write_bytes(b"PAR1 terpotong")
+    baris = baris_buatan(TIGA_PRODUK).drop("hujan_7h", "hujan_30h", "suhu_7h")
+    hasil = prediksi_harian(baris, berkas, get=GetPalsu(galat=OSError("putus")))
+    assert hasil.height == baris.height
+    assert hasil["harga_prediksi"].null_count() == baris.height
