@@ -263,9 +263,11 @@ export function ubahRataRata(
 }
 
 /**
- * Garis prediksi (garis B) grafik lonjakan: rata-rata `harga_prediksi` tiap titik (baris tanpa
- * tebakan tidak ikut), dalam persen terhadap rata-rata harga ASLI titik berdata pertama, dasar yang
- * sama dengan `ubahRataRata`. Jadi jarak garis B ke garis A = seberapa meleset model.
+ * Garis prediksi (garis B) grafik lonjakan: garis A dikali seberapa meleset model di titik itu.
+ * Meleset = rata-rata `harga_prediksi` / rata-rata harga asli, hanya pada baris yang ditebak.
+ * Baris tanpa tebakan (hari pertama produk baru) tidak menggeser garis B; tanpa ini, produk baru
+ * yang murah membuat garis B naik palsu (11 Nov: +11,2% padahal model hanya meleset ±2 poin).
+ * Jadi jarak garis B ke garis A = kesalahan model saja. Dasar persen sama dengan `ubahRataRata`.
  */
 export function ubahPrediksi(
   baris: Pick<Produk, "tanggal" | "harga_per_kg" | "harga_prediksi">[],
@@ -273,8 +275,15 @@ export function ubahPrediksi(
   satuan: Satuan,
 ): (number | null)[] {
   const asli = rataPerTitik(baris, (b) => b.harga_per_kg, tanggalTitik, satuan);
-  const tebak = rataPerTitik(baris, (b) => b.harga_prediksi ?? null, tanggalTitik, satuan);
-  return persenDariDasar(tebak, asli);
+  const ditebak = baris.filter((b) => b.harga_prediksi != null);
+  const tebak = rataPerTitik(ditebak, (b) => b.harga_prediksi ?? null, tanggalTitik, satuan);
+  const asliDitebak = rataPerTitik(ditebak, (b) => b.harga_per_kg, tanggalTitik, satuan);
+  const geser = asli.map((a, i) => {
+    const t = tebak[i];
+    const ad = asliDitebak[i];
+    return a === null || t === null || ad === null || ad === 0 ? null : (a * t) / ad;
+  });
+  return persenDariDasar(geser, asli);
 }
 
 /** Rata-rata `nilai` per titik (hari, atau bulan YYYY-MM-01); nilai null diabaikan; titik kosong = null. */

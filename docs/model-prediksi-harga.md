@@ -22,10 +22,14 @@ Dokumentasi model regresi yang menggambar garis "prediksi model" di grafik **Lon
 | Garis | Isi |
 |---|---|
 | A (biru) | Rata-rata harga asli per hari/bulan, dalam % terhadap titik berdata pertama rentang |
-| B (oranye putus-putus) | Rata-rata tebakan model per hari/bulan, dalam % terhadap **harga asli** titik pertama yang sama |
+| B (oranye putus-putus) | Garis A dikali seberapa meleset model di titik itu: rata-rata tebakan ÷ rata-rata harga asli, **hanya pada baris yang ditebak** |
 
-- Kedua garis memakai dasar yang sama, jadi jarak garis B ke garis A menunjukkan seberapa meleset
+- Kedua garis memakai dasar yang sama, jadi jarak garis B ke garis A hanya menunjukkan kesalahan
   model.
+- Produk yang baru muncul hari itu tidak ditebak dan tidak menggeser garis B. Rumus awal
+  (rata-rata tebakan ÷ harga asli hari pertama) membuat garis B naik palsu ketika produk baru yang
+  murah masuk. Contohnya 11 Nov: garis B +11,2%, padahal model hanya meleset sekitar 2 poin.
+  Rumusnya diganti 10 Des.
 - Garis B muncul hanya kalau centang "Tampilkan prediksi model" dinyalakan. Centang ini mati saat
   halaman dibuka, dan tidak tampil sama sekali kalau belum ada tebakan.
 - Label garis B: "prediksi model (belum diuji)".

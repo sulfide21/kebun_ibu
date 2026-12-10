@@ -245,6 +245,14 @@ describe("ubahPrediksi: rata-rata tebakan model tiap titik vs rata-rata harga AS
     expect(bulat(ubahPrediksi(baris, ["2026-11-01", "2026-12-01"], "bulan"))).toEqual([0, 10]);
   });
 
+  test("produk baru (tanpa tebakan) tidak menggeser garis B: model tepat = garis B menempel garis A", () => {
+    // 8 Nov: a 100, b 300 (hari pertama, tanpa tebakan); 9 Nov: a 100 ditebak tepat, c 20 baru (tanpa tebakan).
+    // Garis A 9 Nov = rata-rata(100, 20) / rata-rata(100, 300) - 1 = -70%. Model tepat, jadi garis B juga -70%,
+    // bukan rata-rata tebakan (100) / 200 - 1 = -50%.
+    const baris = [r("2026-11-08", 100, null), r("2026-11-08", 300, null), r("2026-11-09", 100, 100), r("2026-11-09", 20, null)];
+    expect(bulat(ubahPrediksi(baris, ["2026-11-08", "2026-11-09"], "hari"))).toEqual([null, -70]);
+  });
+
   test("semua tebakan kosong atau tidak ada: semua null", () => {
     const baris = [r("2026-11-07", 100, null), { tanggal: "2026-11-08", harga_per_kg: 100 }];
     expect(ubahPrediksi(baris, ["2026-11-07", "2026-11-08"], "hari")).toEqual([null, null]);
