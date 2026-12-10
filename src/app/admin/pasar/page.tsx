@@ -9,6 +9,7 @@ import {
   ringkasProduk,
   selisihHari,
   statusPreset,
+  ubahPrediksi,
   ubahRataRata,
   tanggalPanjang,
 } from "@/lib/pasar";
@@ -147,6 +148,8 @@ export default async function Pasar({
 
   // Garis atas grafik lonjakan: rata-rata semua baris produk per hari/bulan, vs titik pertama.
   const ubah = ubahRataRata(barisProduk, titik.map((t) => t.tanggal), satuan);
+  // Garis prediksi model (dicentang di grafik): dasar = harga asli titik pertama, sama dengan `ubah`.
+  const prediksi = ubahPrediksi(barisProduk, titik.map((t) => t.tanggal), satuan);
   const hist = produk.length ? histogram(produk.map((p) => p.harga_per_kg)) : null;
 
   return (
@@ -180,7 +183,7 @@ export default async function Pasar({
       )}
 
       <Kartu judul="Lonjakan pasar">
-        <GrafikLonjakan titik={titik} ubah={ubah} satuan={satuan} />
+        <GrafikLonjakan titik={titik} ubah={ubah} prediksi={prediksi} satuan={satuan} />
       </Kartu>
 
       {kartuTabel}

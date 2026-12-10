@@ -47,7 +47,7 @@ export type Lonjakan = {
 };
 
 const KOLOM_HARIAN = "tanggal, pasar, jumlah_produk, median, indeks_berantai, median_rasio, lonjak_pasar, naik, turun";
-const KOLOM_PRODUK = "tanggal, produk_key, sumber, nama_toko, harga_per_kg, terjual_min";
+const KOLOM_PRODUK = "tanggal, produk_key, sumber, nama_toko, harga_per_kg, terjual_min, harga_prediksi";
 const KOLOM_WILAYAH = "wilayah, nama, tingkat, provinsi_kode, kata_kunci, jumlah_toko";
 const KOLOM_LONJAKAN = "tanggal, nama_toko, sumber, kota, median_jendela, harga_per_kg, rasio_jendela";
 

@@ -13,6 +13,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { useState } from "react";
 import { AMBANG_PASAR, AMBANG_TOKO, labelSumbu, tanggalPanjang, type Satuan, type Titik } from "@/lib/pasar";
 import { KotakTooltip, SUMBU, WARNA, titikGaris } from "./gaya";
 
@@ -46,24 +47,32 @@ const persen = (v: number) => `${v > 0 ? "+" : ""}${v.toLocaleString("id-ID", { 
 
 /**
  * Grafik 6: atas = perubahan harga rata-rata per kg vs titik berdata pertama di rentang
- * (`ubahRataRata`, pita abu = ±5%);
+ * (`ubahRataRata`, pita abu = ±5%); garis B oranye putus-putus = tebakan model (`ubahPrediksi`),
+ * hanya kalau dicentang (mati saat dibuka; centang tidak tampil kalau belum ada tebakan);
  * bawah = jumlah toko yang naik (merah, ke atas) dan turun (biru, ke bawah).
  * Kedua grafik berbagi sumbu x dan tooltip (`syncId`).
  */
 export default function GrafikLonjakan({
   titik,
   ubah,
+  prediksi,
   satuan,
 }: {
   titik: Titik[];
   /** Sejajar dengan `titik`. */
   ubah: (number | null)[];
+  /** Sejajar dengan `titik`; null = titik tanpa tebakan model. */
+  prediksi: (number | null)[];
   satuan: Satuan;
 }) {
+  const [tampilPrediksi, setTampilPrediksi] = useState(false);
+  const adaPrediksi = prediksi.some((v) => v !== null);
+  const garisB = adaPrediksi && tampilPrediksi;
   const data = titik.map((t, i) => {
     return {
       tanggal: t.tanggal,
       ubah: ubah[i] ?? null,
+      prediksi: prediksi[i] ?? null,
       naik: t.naik,
       turun: t.turun === null ? null : -t.turun,
     };
@@ -72,7 +81,8 @@ export default function GrafikLonjakan({
 
   const ambang = AMBANG_PASAR * 100;
   // Kelipatan 10 supaya garis bantu rapi: ±10/±5, ±20/±10, ±30/±15, ...
-  const batasAtas = Math.ceil(Math.max(ambang * 2, ...data.map((d) => Math.abs(d.ubah ?? 0) * 1.3)) / 10) * 10;
+  const terbesar = (d: Baris) => Math.max(Math.abs(d.ubah ?? 0), garisB ? Math.abs(d.prediksi ?? 0) : 0);
+  const batasAtas = Math.ceil(Math.max(ambang * 2, ...data.map((d) => terbesar(d) * 1.3)) / 10) * 10;
   const garisBantu = [-batasAtas, -batasAtas / 2, 0, batasAtas / 2, batasAtas];
   const batasBawah = Math.ceil(Math.max(2, ...data.map((d) => Math.max(d.naik ?? 0, -(d.turun ?? 0)) * 1.4)));
   const sedikit = data.length <= 31;
@@ -92,6 +102,35 @@ export default function GrafikLonjakan({
 
   return (
     <>
+      {adaPrediksi && (
+        <div className="mb-2 flex flex-wrap items-center gap-x-5 gap-y-1 text-sm">
+          <label className="flex min-h-11 items-center gap-3">
+            <input
+              type="checkbox"
+              checked={tampilPrediksi}
+              onChange={(e) => setTampilPrediksi(e.target.checked)}
+              className="size-6"
+            />
+            <span>Tampilkan prediksi model</span>
+          </label>
+          {garisB && (
+            <span className="flex items-center gap-4 text-daun">
+              <span className="flex items-center gap-1.5">
+                <svg width="20" height="4" aria-hidden="true">
+                  <line x1="0" y1="2" x2="20" y2="2" stroke={WARNA.biru} strokeWidth="2" />
+                </svg>
+                harga rata-rata
+              </span>
+              <span className="flex items-center gap-1.5">
+                <svg width="20" height="4" aria-hidden="true">
+                  <line x1="0" y1="2" x2="20" y2="2" stroke={WARNA.oranye} strokeWidth="2" strokeDasharray="6 4" />
+                </svg>
+                prediksi model (belum diuji)
+              </span>
+            </span>
+          )}
+        </div>
+      )}
       <LineChart
         responsive
         syncId="lonjakan"
@@ -121,6 +160,15 @@ export default function GrafikLonjakan({
                 judul={judulTooltip(String(label))}
                 baris={[
                   { warna: WARNA.biru, nama: "harga rata-rata", nilai: d.ubah === null ? "–" : persen(d.ubah) },
+                  ...(garisB
+                    ? [
+                        {
+                          warna: WARNA.oranye,
+                          nama: "prediksi model (belum diuji)",
+                          nilai: d.prediksi === null ? "–" : persen(d.prediksi),
+                        },
+                      ]
+                    : []),
                   { warna: WARNA.merah, nama: "toko naik", nilai: d.naik === null ? "–" : String(d.naik), garis: false },
                   { warna: WARNA.biru, nama: "toko turun", nilai: d.turun === null ? "–" : String(-d.turun), garis: false },
                 ]}
@@ -136,6 +184,17 @@ export default function GrafikLonjakan({
           connectNulls={false}
           isAnimationActive={false}
         />
+        {garisB && (
+          <Line
+            dataKey="prediksi"
+            stroke={WARNA.oranye}
+            strokeWidth={2}
+            strokeDasharray="6 4"
+            dot={false}
+            connectNulls={false}
+            isAnimationActive={false}
+          />
+        )}
       </LineChart>
 
       <p className="mt-4 mb-1 text-sm text-daun">

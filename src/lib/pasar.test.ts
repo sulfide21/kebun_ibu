@@ -24,6 +24,7 @@ import {
   type Pasar,
   type Preset,
   type Titik,
+  ubahPrediksi,
   ubahRataRata,
 } from "./pasar";
 
@@ -213,5 +214,39 @@ describe("ubahRataRata: harga rata-rata tiap titik vs titik berdata pertama (per
 
   test("tanpa data sama sekali: semua null", () => {
     expect(ubahRataRata([], ["2026-11-07", "2026-11-08"], "hari")).toEqual([null, null]);
+  });
+});
+
+describe("ubahPrediksi: rata-rata tebakan model tiap titik vs rata-rata harga ASLI titik berdata pertama", () => {
+  const r = (tanggal: string, harga_per_kg: number, harga_prediksi: number | null) => ({
+    tanggal,
+    harga_per_kg,
+    harga_prediksi,
+  });
+  const bulat = (v: (number | null)[]) => v.map((x) => (x === null ? null : Math.round(x * 1e6) / 1e6));
+
+  test("per hari: jarak ke harga asli hari pertama; hari kosong null", () => {
+    const baris = [r("2026-11-07", 100, 110), r("2026-11-09", 110, 100)];
+    expect(bulat(ubahPrediksi(baris, ["2026-11-07", "2026-11-08", "2026-11-09"], "hari"))).toEqual([10, null, 0]);
+  });
+
+  test("dasar dari harga asli walau titik pertama tanpa tebakan", () => {
+    const baris = [r("2026-11-07", 100, null), r("2026-11-08", 100, 120)];
+    expect(bulat(ubahPrediksi(baris, ["2026-11-07", "2026-11-08"], "hari"))).toEqual([null, 20]);
+  });
+
+  test("baris tanpa tebakan tidak ikut dirata-rata", () => {
+    const baris = [r("2026-11-07", 100, 100), r("2026-11-07", 100, null)];
+    expect(bulat(ubahPrediksi(baris, ["2026-11-07"], "hari"))).toEqual([0]);
+  });
+
+  test("per bulan", () => {
+    const baris = [r("2026-11-07", 100, 100), r("2026-12-02", 120, 110)];
+    expect(bulat(ubahPrediksi(baris, ["2026-11-01", "2026-12-01"], "bulan"))).toEqual([0, 10]);
+  });
+
+  test("semua tebakan kosong atau tidak ada: semua null", () => {
+    const baris = [r("2026-11-07", 100, null), { tanggal: "2026-11-08", harga_per_kg: 100 }];
+    expect(ubahPrediksi(baris, ["2026-11-07", "2026-11-08"], "hari")).toEqual([null, null]);
   });
 });

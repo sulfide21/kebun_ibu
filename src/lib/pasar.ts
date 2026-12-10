@@ -258,21 +258,53 @@ export function ubahRataRata(
   tanggalTitik: string[],
   satuan: Satuan,
 ): (number | null)[] {
+  const rata = rataPerTitik(baris, (b) => b.harga_per_kg, tanggalTitik, satuan);
+  return persenDariDasar(rata, rata);
+}
+
+/**
+ * Garis prediksi (garis B) grafik lonjakan: rata-rata `harga_prediksi` tiap titik (baris tanpa
+ * tebakan tidak ikut), dalam persen terhadap rata-rata harga ASLI titik berdata pertama, dasar yang
+ * sama dengan `ubahRataRata`. Jadi jarak garis B ke garis A = seberapa meleset model.
+ */
+export function ubahPrediksi(
+  baris: Pick<Produk, "tanggal" | "harga_per_kg" | "harga_prediksi">[],
+  tanggalTitik: string[],
+  satuan: Satuan,
+): (number | null)[] {
+  const asli = rataPerTitik(baris, (b) => b.harga_per_kg, tanggalTitik, satuan);
+  const tebak = rataPerTitik(baris, (b) => b.harga_prediksi ?? null, tanggalTitik, satuan);
+  return persenDariDasar(tebak, asli);
+}
+
+/** Rata-rata `nilai` per titik (hari, atau bulan YYYY-MM-01); nilai null diabaikan; titik kosong = null. */
+function rataPerTitik<B extends { tanggal: string }>(
+  baris: B[],
+  nilai: (b: B) => number | null,
+  tanggalTitik: string[],
+  satuan: Satuan,
+): (number | null)[] {
   const kunci = (t: string) => (satuan === "bulan" ? labelPeriode(t) : t);
   const total = new Map<string, { jumlah: number; n: number }>();
   for (const b of baris) {
+    const v = nilai(b);
+    if (v === null) continue;
     const k = kunci(b.tanggal);
     const isi = total.get(k) ?? { jumlah: 0, n: 0 };
-    isi.jumlah += b.harga_per_kg;
+    isi.jumlah += v;
     isi.n += 1;
     total.set(k, isi);
   }
-  const rata = tanggalTitik.map((t) => {
+  return tanggalTitik.map((t) => {
     const isi = total.get(t);
     return isi ? isi.jumlah / isi.n : null;
   });
-  const dasar = rata.find((v) => v !== null) ?? null;
-  return rata.map((v) => (v === null || dasar === null ? null : (v / dasar - 1) * 100));
+}
+
+/** (nilai / dasar − 1) × 100, dasar = titik berisi pertama dari `pembanding`. */
+function persenDariDasar(nilai: (number | null)[], pembanding: (number | null)[]): (number | null)[] {
+  const dasar = pembanding.find((v) => v !== null) ?? null;
+  return nilai.map((v) => (v === null || dasar === null ? null : (v / dasar - 1) * 100));
 }
 
 // ---------------------------------------------------------------- potret (grafik 1 dan 2)
@@ -285,6 +317,8 @@ export type Produk = {
   nama_toko: string | null;
   harga_per_kg: number;
   terjual_min: number | null;
+  /** Tebakan model (data-science/model_harga.py); null/tidak ada = belum ada tebakan. */
+  harga_prediksi?: number | null;
 };
 
 /**
