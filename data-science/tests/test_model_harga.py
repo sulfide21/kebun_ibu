@@ -4,7 +4,8 @@ from datetime import date, timedelta
 import polars as pl
 import pytest
 
-from model_harga import ambil_cuaca, fitur_cuaca, muat_cuaca
+from model_harga import (ambil_cuaca, fitur_cuaca, latih, muat_cuaca, prediksi, prediksi_harian,
+                         tambah_prediksi)
 
 
 class Jawaban:
@@ -104,3 +105,90 @@ def test_muat_cuaca_gagal_pakai_salinan(tmp_path):
 def test_muat_cuaca_gagal_tanpa_salinan(tmp_path):
     berkas = tmp_path / "cuaca.parquet"
     assert muat_cuaca(date(2026, 11, 1), date(2026, 11, 2), berkas, get=GetPalsu(galat=OSError("putus"))) is None
+
+
+# ---------------------------------------------------------------- model
+
+def baris_buatan(produk: list[tuple], hari: int = 10, mulai: date = date(2026, 11, 8)) -> pl.DataFrame:
+    """produk = [(produk_key, sumber, provinsi_kode, berat_gram, harga_per_kg)], tiap produk tiap hari.
+    Cuaca dibuat berubah-ubah per hari supaya kolomnya tidak tetap."""
+    isi = []
+    for i in range(hari):
+        for key, sumber, prov, berat, harga in produk:
+            isi.append({"tanggal": mulai + timedelta(days=i), "produk_key": key, "sumber": sumber,
+                        "provinsi_kode": prov, "berat_gram": berat, "terjual_min": 10 if i % 2 else None,
+                        "harga_per_kg": harga, "hujan_7h": float(i), "hujan_30h": float(3 * i),
+                        "suhu_7h": 30.0 + i / 10})
+    return pl.DataFrame(isi, schema_overrides={"terjual_min": pl.Int64})
+
+
+TIGA_PRODUK = [("a", "blibli", "35", 1000, 30000), ("b", "tokopedia", "31", 2000, 50000),
+               ("c", "tokopedia", None, 500, 40000)]
+
+
+def test_latih_prediksi_panjang_sama_dan_positif():
+    baris = baris_buatan(TIGA_PRODUK)
+    tebak = prediksi(latih(baris), baris)
+    assert tebak.name == "harga_prediksi"
+    assert tebak.len() == baris.height == 30
+    assert (tebak > 0).all()
+    assert tebak.null_count() == 0
+
+
+def test_produk_harga_tetap_ditebak_dekat():
+    baris = baris_buatan([("a", "blibli", "35", 1000, 30000), ("b", "tokopedia", "31", 1000, 50000)])
+    tebak = prediksi(latih(baris), baris)
+    assert ((tebak / baris["harga_per_kg"] - 1).abs() < 0.10).all()
+    assert (tebak == tebak.round(0)).all()   # dibulatkan ke rupiah
+
+
+def test_kategori_baru_tidak_galat():
+    model = latih(baris_buatan(TIGA_PRODUK))
+    baru = baris_buatan([("z", "blibli", "99", 1000, 35000)], hari=1)
+    assert prediksi(model, baru).null_count() == 0
+
+
+def cuaca_fitur_untuk(baris: pl.DataFrame) -> pl.DataFrame:
+    return baris.select("tanggal", "hujan_7h", "hujan_30h", "suhu_7h").unique("tanggal").sort("tanggal")
+
+
+def test_tambah_prediksi_cuaca_bolong_tetap_jalan():
+    baris = baris_buatan(TIGA_PRODUK)
+    fitur = cuaca_fitur_untuk(baris).with_columns(
+        pl.when(pl.col("tanggal") >= date(2026, 11, 16)).then(None).otherwise(pl.col("hujan_7h")).alias("hujan_7h"))
+    hasil = tambah_prediksi(baris.drop("hujan_7h", "hujan_30h", "suhu_7h"), fitur)
+    assert hasil["harga_prediksi"].null_count() == 0
+    assert hasil.height == baris.height
+
+
+def test_tambah_prediksi_tanpa_cuaca_kolom_kosong():
+    baris = baris_buatan(TIGA_PRODUK).drop("hujan_7h", "hujan_30h", "suhu_7h")
+    hasil = tambah_prediksi(baris, None)
+    assert hasil.columns == baris.columns + ["harga_prediksi"]
+    assert hasil["harga_prediksi"].dtype == pl.Float64
+    assert hasil["harga_prediksi"].null_count() == baris.height
+    assert hasil.drop("harga_prediksi").equals(baris)
+
+
+def test_tambah_prediksi_baris_kosong():
+    baris = baris_buatan(TIGA_PRODUK).drop("hujan_7h", "hujan_30h", "suhu_7h").clear()
+    hasil = tambah_prediksi(baris, cuaca_fitur_untuk(baris_buatan(TIGA_PRODUK)))
+    assert hasil.height == 0 and "harga_prediksi" in hasil.columns
+
+
+def test_prediksi_harian_tanpa_internet_dan_salinan(tmp_path):
+    baris = baris_buatan(TIGA_PRODUK).drop("hujan_7h", "hujan_30h", "suhu_7h")
+    hasil = prediksi_harian(baris, tmp_path / "cuaca.parquet", get=GetPalsu(galat=OSError("putus")))
+    assert hasil.height == baris.height
+    assert hasil["harga_prediksi"].null_count() == baris.height
+
+
+def test_prediksi_harian_meminta_cuaca_30_hari_sebelumnya(tmp_path):
+    baris = baris_buatan(TIGA_PRODUK, hari=3).drop("hujan_7h", "hujan_30h", "suhu_7h")
+    mulai = date(2026, 10, 9)
+    hari = (date(2026, 11, 10) - mulai).days + 1
+    palsu = GetPalsu(json_cuaca(mulai, [30.0] * hari, [float(i % 3) for i in range(hari)]))
+    hasil = prediksi_harian(baris, tmp_path / "cuaca.parquet", get=palsu)
+    assert palsu.params["start_date"] == "2026-10-09"
+    assert palsu.params["end_date"] == "2026-11-10"
+    assert hasil["harga_prediksi"].null_count() == 0

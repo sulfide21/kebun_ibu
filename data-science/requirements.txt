@@ -6,4 +6,5 @@ curl_cffi>=0.7
 pytest>=8
 matplotlib>=3.8
 seaborn>=0.13
+scikit-learn>=1.5
 ipywidgets>=8.1

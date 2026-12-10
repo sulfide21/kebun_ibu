@@ -8,17 +8,30 @@ Cuaca: satu titik sentra mangga Jatim (Pasuruan). Masukan model hanya dari hari 
 tanggal harga, karena pengaruh hujan ke harga tertunda.
 """
 import logging
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
+import numpy as np
 import polars as pl
 from curl_cffi import requests
+from sklearn.compose import ColumnTransformer
+from sklearn.impute import SimpleImputer
+from sklearn.linear_model import Ridge
+from sklearn.pipeline import Pipeline, make_pipeline
+from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
 log = logging.getLogger("model_harga")
 
 URL_CUACA = "https://archive-api.open-meteo.com/v1/archive"
 LINTANG = -7.65   # Pasuruan
 BUJUR = 112.91
+HARI_CUACA = 30   # cuaca diambil sejak 30 hari sebelum tanggal harga pertama (jendela hujan_30h)
+
+# Masukan model (spec 5.1, disetujui pengguna 10 Des).
+HARI_NOL = date(2026, 11, 8)   # hari_ke = 0 (situs mulai 8 Nov)
+FITUR_KATEGORI = ["sumber", "provinsi_kode"]
+FITUR_ANGKA = ["berat_gram", "terjual_min", "terjual_kosong", "hari_ke", "hujan_7h", "hujan_30h", "suhu_7h"]
+KOLOM_CUACA = ["hujan_7h", "hujan_30h", "suhu_7h"]
 
 
 def ambil_cuaca(mulai: date, akhir: date, get=requests.get) -> pl.DataFrame:
@@ -75,3 +88,63 @@ def muat_cuaca(mulai: date, akhir: date, berkas: Path, get=requests.get) -> pl.D
     berkas.parent.mkdir(parents=True, exist_ok=True)
     cuaca.write_parquet(berkas)
     return cuaca
+
+
+# ---------------------------------------------------------------- model
+
+def gabung_cuaca(baris: pl.DataFrame, fitur: pl.DataFrame) -> pl.DataFrame:
+    """`baris` + kolom hujan_7h, hujan_30h, suhu_7h menurut tanggal (tanggal tanpa cuaca = null)."""
+    return baris.join(fitur.select("tanggal", *KOLOM_CUACA), on="tanggal", how="left")
+
+
+def _masukan(baris: pl.DataFrame) -> pl.DataFrame:
+    return baris.select(
+        pl.col("sumber"),
+        pl.col("provinsi_kode").fill_null("kosong"),
+        pl.col("berat_gram").cast(pl.Float64),
+        pl.col("terjual_min").fill_null(0).cast(pl.Float64),
+        pl.col("terjual_min").is_null().cast(pl.Float64).alias("terjual_kosong"),
+        (pl.col("tanggal") - pl.lit(HARI_NOL)).dt.total_days().cast(pl.Float64).alias("hari_ke"),
+        *[pl.col(k).cast(pl.Float64) for k in KOLOM_CUACA],
+    )
+
+
+def latih(baris: pl.DataFrame) -> Pipeline:
+    """Ridge pada log(harga_per_kg). `baris` sudah bercuaca (gabung_cuaca). Cuaca kosong diisi median."""
+    model = Pipeline([
+        ("masukan", ColumnTransformer([
+            ("kategori", OneHotEncoder(handle_unknown="ignore"), FITUR_KATEGORI),
+            ("angka", make_pipeline(SimpleImputer(strategy="median"), StandardScaler()), FITUR_ANGKA),
+        ])),
+        ("ridge", Ridge(alpha=1.0)),
+    ])
+    model.fit(_masukan(baris), np.log(baris["harga_per_kg"].cast(pl.Float64).to_numpy()))
+    return model
+
+
+def prediksi(model: Pipeline, baris: pl.DataFrame) -> pl.Series:
+    """Tebakan harga per kg (rupiah, dibulatkan), sejajar dengan `baris`."""
+    return pl.Series("harga_prediksi", np.exp(model.predict(_masukan(baris)))).round(0)
+
+
+def tambah_prediksi(baris: pl.DataFrame, fitur: pl.DataFrame | None) -> pl.DataFrame:
+    """`baris` + kolom harga_prediksi. Tanpa cuaca, tanpa baris, atau model galat: kolom null,
+    supaya pengiriman harga tetap jalan (garis prediksi saja yang tidak tampil)."""
+    kosong = baris.with_columns(pl.lit(None, pl.Float64).alias("harga_prediksi"))
+    if fitur is None or baris.is_empty():
+        return kosong
+    try:
+        lengkap = gabung_cuaca(baris, fitur)
+        return baris.with_columns(prediksi(latih(lengkap), lengkap))
+    except Exception:
+        log.exception("model harga gagal; harga_prediksi dikosongkan")
+        return kosong
+
+
+def prediksi_harian(baris: pl.DataFrame, berkas: Path, get=requests.get) -> pl.DataFrame:
+    """Dipanggil kirim_supabase.py: ambil cuaca (salinan di `berkas`), latih, tambah harga_prediksi."""
+    if baris.is_empty():
+        return tambah_prediksi(baris, None)
+    mulai = baris["tanggal"].min() - timedelta(days=HARI_CUACA)
+    cuaca = muat_cuaca(mulai, baris["tanggal"].max(), berkas, get)
+    return tambah_prediksi(baris, None if cuaca is None else fitur_cuaca(cuaca))
