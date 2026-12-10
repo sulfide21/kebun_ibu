@@ -4,6 +4,7 @@ import {
   daftarBulan,
   pilihanTerlihat,
   kunciBulan,
+  labelJenis,
   potongHalaman,
   saringRiwayat,
   tanggalRiwayat,
@@ -68,6 +69,19 @@ describe("saringRiwayat", () => {
   it("cari nama dan nomor bentuk 0812", () => {
     expect(id(saringRiwayat(daftar, { ...semua, kueri: "siti" }))).toEqual(["pesan-okt"]);
     expect(saringRiwayat(daftar, { ...semua, kueri: "0812-3456" })).toHaveLength(4);
+  });
+
+  it("cari kata di kolom Jenis: 'pesan' dan 'lelang' (nawar lama tampil Lelang)", () => {
+    expect(id(saringRiwayat(daftar, { ...semua, kueri: "pesan" }))).toEqual(["pesan-okt", "tanpa-putus"]);
+    expect(id(saringRiwayat(daftar, { ...semua, kueri: "Lelang" }))).toEqual(["lelang-nov", "nawar-lama"]);
+  });
+});
+
+describe("labelJenis", () => {
+  it("sama dengan yang tampil di kolom Jenis", () => {
+    expect(labelJenis("pesan")).toBe("Pesan");
+    expect(labelJenis("lelang")).toBe("Lelang");
+    expect(labelJenis("nawar")).toBe("Lelang");
   });
 });
 

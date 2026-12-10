@@ -6,7 +6,7 @@
 import { buatPencocok } from "./cari";
 import { bulanWita, rupiah, tampilkanNoWa, tanggalSingkatWita } from "./format";
 import { hargaAkhir } from "./lelang";
-import type { Pesanan, PesananDenganListing } from "./types";
+import type { JenisPesanan, Pesanan, PesananDenganListing } from "./types";
 import { ZONA_WITA } from "./waktu";
 
 export type UrutRiwayat = "baru" | "lama" | "mahal" | "murah";
@@ -26,6 +26,11 @@ export type SaringanRiwayat = {
   bulan: string;
   kueri: string;
 };
+
+/** Teks kolom Jenis. "nawar" hanya ada di data lama; harganya dari tawaran, jadi tampil Lelang. */
+export function labelJenis(jenis: JenisPesanan): "Pesan" | "Lelang" {
+  return jenis === "pesan" ? "Pesan" : "Lelang";
+}
 
 /** Kapan penjualan itu terjadi: saat diputuskan, atau saat masuk kalau belum tercatat. */
 export function tanggalRiwayat(p: Pick<Pesanan, "diputuskan_at" | "created_at">): string {
@@ -68,6 +73,8 @@ export function saringRiwayat(daftar: PesananDenganListing[], s: SaringanRiwayat
       p.catatan,
       bulanWita(t),
       tanggalSingkatWita(t),
+      // Teks kolom Jenis ikut dicari, supaya "pesan"/"lelang" cocok dengan yang terlihat.
+      labelJenis(p.jenis),
       p.jenis === "pesan" ? "sesuai harga" : p.jenis,
       String(hargaAkhir(p)),
       rupiah(hargaAkhir(p)),

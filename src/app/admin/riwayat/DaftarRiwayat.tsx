@@ -11,6 +11,7 @@ import {
   NAMA_URUT_RIWAYAT,
   bulanBerlaku,
   daftarBulan,
+  labelJenis,
   pilihanTerlihat,
   potongHalaman,
   saringRiwayat,
@@ -207,7 +208,7 @@ export default function DaftarRiwayat({ selesai }: { selesai: PesananDenganListi
                       <td className="py-2 pr-3">{p.listings?.judul || p.judul_snapshot || "(dihapus)"}</td>
                       <td className="py-2 pr-3">{p.nama}</td>
                       <td className="angka py-2 pr-3 whitespace-nowrap">{tampilkanNoWa(p.no_wa)}</td>
-                      <td className="py-2 pr-3">{p.jenis === "pesan" ? "Pesan" : "Lelang"}</td>
+                      <td className="py-2 pr-3">{labelJenis(p.jenis)}</td>
                       <td className="angka py-2 pr-3 font-semibold whitespace-nowrap">{rupiah(hargaAkhir(p))}</td>
                     </tr>
                   ))}
