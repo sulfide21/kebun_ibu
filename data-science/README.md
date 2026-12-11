@@ -150,6 +150,8 @@ harga tetap terkirim. Dokumentasi dan akurasi: `docs/model-prediksi-harga.md`.
 | `kirim_supabase.py` | kirim tanggal yang berubah ke Supabase |
 | `model_harga.py` | cuaca Open-Meteo + model Ridge harga per kg (`harga_prediksi`) |
 | `evaluasi_model.py` | uji akurasi model 70/20/10 urut tanggal (`docs/model-prediksi-harga.md`) |
+| `ramalan_harga.py` | ramalan 7 hari: model Ridge per jarak hari + uji rolling origin (`akurasi_uji`) |
+| `evaluasi_ramalan.py` | cetak uji rolling origin ramalan 7 hari dan akurasi model cadangan |
 | `evaluasi_asal.py` | ketepatan aturan asal lokal/impor |
 | `tests/` | pytest; `tests/fixtures/` berisi JSON asli kecil |
 | `data_lake/`, `warehouse/`, `logs/` | data lokal, **tidak masuk git** |

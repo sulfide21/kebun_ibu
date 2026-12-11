@@ -3,7 +3,7 @@ from datetime import date, timedelta
 
 import polars as pl
 
-from ramalan_harga import KOLOM_RAMALAN, latih_h, ramal, tambah_harga_lama
+from ramalan_harga import KOLOM_RAMALAN, akurasi_per_h, latih_h, ramal, tambah_harga_lama, uji_rolling
 from tests.bantu_model import TIGA_PRODUK, baris_buatan, cuaca_fitur_untuk
 
 CUACA = ["hujan_7h", "hujan_30h", "suhu_7h"]
@@ -82,3 +82,48 @@ def test_ramal_hanya_memakai_data_sampai_dasar():
     r = ramal(mentah(b), None, dasar=dasar)
     assert (r["tanggal_dasar"] == dasar).all()
     assert r["tanggal"].min() == dasar + timedelta(days=1)
+
+
+# --- uji rolling origin (Tashman 2000), spec 5.7 ---
+
+def test_uji_rolling_harga_tetap_akurasi_tinggi_dan_naif_100():
+    b = baris_buatan(TIGA_PRODUK, hari=45)                    # 8 Nov … 22 Des
+    u = uji_rolling(mentah(b), cuaca_fitur_untuk(b), mulai=date(2026, 12, 8))
+    assert u.columns == ["h", "akurasi_pasar", "akurasi_pasar_naif", "akurasi_produk", "akurasi_produk_naif", "n_asal"]
+    assert u["h"].to_list() == list(range(1, 8))
+    assert (u["n_asal"] == 8).all()                           # asal 8 … 15 Des
+    assert (u["akurasi_pasar_naif"] == 100).all()
+    assert (u["akurasi_produk_naif"] == 100).all()
+    assert (u["akurasi_pasar"] > 97).all()
+    assert (u["akurasi_produk"] > 97).all()
+
+
+def test_uji_rolling_tanpa_asal_kosong():
+    b = baris_buatan(TIGA_PRODUK, hari=10)
+    u = uji_rolling(mentah(b), None, mulai=b["tanggal"].max())
+    assert u.is_empty() and "akurasi_pasar" in u.columns
+
+
+def hujan_menentukan_harga() -> pl.DataFrame:
+    """Harga naik 50% di hari yang hujan_7h-nya 10 (hari ganjil): cuaca sangat menentukan harga."""
+    b = baris_buatan(TIGA_PRODUK, hari=45)
+    hari = (pl.col("tanggal") - pl.lit(date(2026, 11, 8))).dt.total_days()
+    return b.with_columns((hari % 2 * 10.0).alias("hujan_7h")).with_columns(
+        (pl.col("harga_per_kg") * (1 + pl.col("hujan_7h") / 20)).cast(pl.Int64).alias("harga_per_kg"))
+
+
+def test_uji_rolling_bekukan_mengosongkan_cuaca_sesudah_asal():
+    b = hujan_menentukan_harga()
+    beku = uji_rolling(mentah(b), cuaca_fitur_untuk(b), mulai=date(2026, 12, 8), bekukan=True)
+    asli = uji_rolling(mentah(b), cuaca_fitur_untuk(b), mulai=date(2026, 12, 8), bekukan=False)
+    # h=1: jendela cuaca berakhir di hari asal, jadi sama; h≥2: cuaca asli (bocoran) lebih akurat
+    assert beku["akurasi_pasar"][0] == asli["akurasi_pasar"][0]
+    assert (asli["akurasi_pasar"][1:] > beku["akurasi_pasar"][1:]).all()
+
+
+def test_akurasi_per_h_dict():
+    b = baris_buatan(TIGA_PRODUK, hari=45)
+    a = akurasi_per_h(mentah(b), cuaca_fitur_untuk(b), mulai=date(2026, 12, 8))
+    assert sorted(a) == list(range(1, 8))
+    assert all(isinstance(v, float) for v in a.values())
+    assert akurasi_per_h(mentah(baris_buatan(TIGA_PRODUK, hari=10)), None) == {}

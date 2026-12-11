@@ -12,13 +12,15 @@ from datetime import date, timedelta
 import polars as pl
 from sklearn.pipeline import Pipeline
 
-from model_harga import ALPHA, HARI_NOL, KOLOM_CUACA, gabung_cuaca, latih_log, tebak_harga
+from model_harga import ALPHA, KOLOM_CUACA, gabung_cuaca, latih_log, tebak_harga
 
 log = logging.getLogger("ramalan_harga")
 
 HARI_RAMALAN = 7
 MIN_LATIH = 10   # model h tidak dilatih kalau baris latihnya lebih sedikit dari ini
-FITUR_ANGKA_H = ["berat_gram", "terjual_min", "terjual_kosong", "hari_ke", "hujan_7h", "hujan_30h", "suhu_7h",
+# Tanpa hari_ke (uji rolling 11 Des, 4 tanggal asal): akurasi pasar 96,06% vs 96,08% dengan hari_ke (sama),
+# akurasi produk 95,92% vs 95,49%; tanpa hari_ke model juga tidak menarik tren lurus ke 7 hari depan.
+FITUR_ANGKA_H = ["berat_gram", "terjual_min", "terjual_kosong", "hujan_7h", "hujan_30h", "suhu_7h",
                  "log_harga_lama", "jarak_harga"]
 KOLOM_RAMALAN = ["tanggal_dasar", "tanggal", "produk_key", "sumber", "nama_toko", "provinsi_kode", "kabkota_kode",
                  "harga_per_kg_dasar", "harga_ramalan", "akurasi_uji"]
@@ -53,7 +55,6 @@ def _masukan_h(baris: pl.DataFrame) -> pl.DataFrame:
         pl.col("berat_gram").cast(pl.Float64),
         pl.col("terjual_lama").fill_null(0).cast(pl.Float64).alias("terjual_min"),
         pl.col("terjual_lama").is_null().cast(pl.Float64).alias("terjual_kosong"),
-        (pl.col("tanggal") - pl.lit(HARI_NOL)).dt.total_days().cast(pl.Float64).alias("hari_ke"),
         *[pl.col(k).cast(pl.Float64) for k in KOLOM_CUACA],
         pl.col("harga_lama").cast(pl.Float64).log().alias("log_harga_lama"),
         pl.col("jarak_harga"),
@@ -114,3 +115,63 @@ def ramal(riwayat: pl.DataFrame, fitur: pl.DataFrame | None, dasar: date,
     if not bagian:
         return pl.DataFrame(schema={k: SKEMA_RAMALAN[k] for k in kolom})
     return pl.concat(bagian).select([pl.col(k).cast(SKEMA_RAMALAN[k]) for k in kolom])
+
+
+# ---------------------------------------------------------------- uji rolling origin (Tashman 2000)
+
+MULAI_UJI = date(2026, 12, 1)   # asal uji pertama (spec 5.7)
+KOLOM_UJI = ["h", "akurasi_pasar", "akurasi_pasar_naif", "akurasi_produk", "akurasi_produk_naif", "n_asal"]
+
+
+def uji_rolling(riwayat_mentah: pl.DataFrame, fitur: pl.DataFrame | None, mulai: date = MULAI_UJI,
+                bekukan: bool = True) -> pl.DataFrame:
+    """Akurasi (100 − MAPE) ramalan per jarak hari h, dari setiap tanggal asal o (mulai ≤ o ≤ akhir − 7).
+
+    Untuk tiap o: model dilatih hanya dengan data ≤ o, lalu meramal o+1 … o+7.
+    Pasar = yang digambar di situs: tebakan A_o × rata(ramalan) / rata(harga dasar), asli A_{o+h}
+    (rata-rata semua baris hari itu), naif = A_o ("harga terakhir tetap").
+    Produk = produk dasar yang masih ada di o+h; naif = harga dasarnya.
+    `bekukan=True`: cuaca sesudah o dianggap tidak diketahui (tanpa bocoran; angka resmi).
+    `bekukan=False`: cuaca asli dari arsip (bocoran masa depan; hanya pembanding).
+    """
+    kosong = pl.DataFrame(schema={"h": pl.Int64, **{k: pl.Float64 for k in KOLOM_UJI[1:-1]}, "n_asal": pl.Int64})
+    if riwayat_mentah.is_empty():
+        return kosong
+    akhir = riwayat_mentah["tanggal"].max()
+    rata = dict(riwayat_mentah.group_by("tanggal").agg(pl.col("harga_per_kg").cast(pl.Float64).mean()).iter_rows())
+    asli = riwayat_mentah.select("tanggal", "produk_key", pl.col("harga_per_kg").cast(pl.Float64).alias("asli"))
+    catat = []
+    o = mulai
+    while o <= akhir - timedelta(days=HARI_RAMALAN):
+        if o in rata:
+            r = ramal(riwayat_mentah, fitur, o, bekukan_sesudah=o if bekukan else None)
+            for (t,), isi in r.group_by("tanggal"):
+                if t not in rata:
+                    continue
+                h = (t - o).days
+                tebak = rata[o] * isi["harga_ramalan"].mean() / isi["harga_per_kg_dasar"].mean()
+                catat.append({"h": h, "o": o, "jenis": "pasar", "ape": abs(tebak / rata[t] - 1),
+                              "ape_naif": abs(rata[o] / rata[t] - 1)})
+                produk = isi.join(asli, on=["tanggal", "produk_key"])
+                for b in produk.iter_rows(named=True):
+                    catat.append({"h": h, "o": o, "jenis": "produk", "ape": abs(b["harga_ramalan"] / b["asli"] - 1),
+                                  "ape_naif": abs(b["harga_per_kg_dasar"] / b["asli"] - 1)})
+        o += timedelta(days=1)
+    if not catat:
+        return kosong
+    c = pl.DataFrame(catat)
+    akurasi = lambda kolom, jenis: (100 - 100 * pl.col(kolom).filter(pl.col("jenis") == jenis).mean())  # noqa: E731
+    return (c.group_by("h").agg(
+                akurasi("ape", "pasar").alias("akurasi_pasar"),
+                akurasi("ape_naif", "pasar").alias("akurasi_pasar_naif"),
+                akurasi("ape", "produk").alias("akurasi_produk"),
+                akurasi("ape_naif", "produk").alias("akurasi_produk_naif"),
+                pl.col("o").filter(pl.col("jenis") == "pasar").n_unique().cast(pl.Int64).alias("n_asal"))
+             .sort("h").select(KOLOM_UJI))
+
+
+def akurasi_per_h(riwayat_mentah: pl.DataFrame, fitur: pl.DataFrame | None,
+                  mulai: date = MULAI_UJI) -> dict[int, float]:
+    """{h: akurasi pasar tanpa bocoran cuaca} untuk kolom `akurasi_uji`; {} kalau belum ada tanggal asal."""
+    u = uji_rolling(riwayat_mentah, fitur, mulai=mulai, bekukan=True)
+    return {int(h): float(a) for h, a in u.select("h", "akurasi_pasar").iter_rows()}

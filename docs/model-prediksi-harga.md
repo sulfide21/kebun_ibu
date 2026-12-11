@@ -26,14 +26,16 @@ Dokumentasi model regresi yang menggambar garis "prediksi model" di grafik **Lon
 
 - Kedua garis memakai dasar yang sama, jadi jarak garis B ke garis A hanya menunjukkan kesalahan
   model.
-- Produk yang baru muncul hari itu tidak ditebak dan tidak menggeser garis B. Rumus awal
+- Sejak 11 Des, produk yang baru muncul hari itu ditebak **model cadangan** tanpa harga lama
+  (bagian 9). Sebelumnya baris itu dikosongkan. Rumus awal
   (rata-rata tebakan ÷ harga asli hari pertama) membuat garis B naik palsu ketika produk baru yang
   murah masuk. Contohnya 11 Nov: garis B +11,2%, padahal model hanya meleset sekitar 2 poin.
   Rumusnya diganti 10 Des.
 - Garis B muncul hanya kalau centang "Tampilkan prediksi model" dinyalakan. Centang ini mati saat
   halaman dibuka, dan tidak tampil sama sekali kalau belum ada tebakan.
 - Label garis B: "prediksi model (belum diuji)".
-- Garis B menggambar hari yang sama dengan garis A. Model ini tidak meramal hari ke depan.
+- Garis B menggambar hari yang sama dengan garis A. Ramalan 7 hari ke depan memakai model lain
+  (bagian 9) dan digambar sebagai sambungan sesudah titik terakhir.
 
 ## 3. Data
 
@@ -156,7 +158,8 @@ Dari folder `data-science/`:
 ```
 python kirim_supabase.py --coba   # ambil cuaca (perbarui warehouse/cuaca.parquet), tanpa mengirim
 python evaluasi_model.py          # uji 70/20/10 dan cetak tabel di atas
-python -m pytest tests/test_model_harga.py tests/test_evaluasi_model.py
+python evaluasi_ramalan.py        # uji rolling origin ramalan 7 hari + model cadangan (bagian 9)
+python -m pytest tests/test_model_harga.py tests/test_evaluasi_model.py tests/test_ramalan_harga.py
 ```
 
 Angka berubah setiap ada data harian baru.
@@ -174,7 +177,60 @@ Angka berubah setiap ada data harian baru.
   - melihat koefisien masukan untuk laporan;
   - membandingkan dengan model lain.
 
-## 9. Rujukan
+## 9. Ramalan 7 hari dan model cadangan (11 Des)
+
+Rancangan: `docs/superpowers/specs/2026-12-11-ramalan-7-hari-design.md` (opsi 3, dipilih pengguna 11 Des).
+
+**Perubahan arah.** Rencana awal (`docs/rencana-data-science.md`; spec 5 Des bagian 3 dan 8) menyebut
+model ini "bukan peramalan". Pada 10–11 Des pengguna meminta model dipakai untuk meramal 7 hari ke
+depan, sehingga bagian ini menambah peramalan.
+
+**Cara.**
+- **Direct per jarak hari** (Ben Taieb dkk., 2012): 7 model Ridge, satu untuk tiap h = 1…7. Model h
+  memakai harga produk yang sudah diketahui h hari sebelum tanggal yang ditebak (`log_harga_lama`) dan
+  jaraknya (`jarak_harga`). Tebakan tidak pernah dipakai ulang sebagai masukan, jadi galat tidak
+  menumpuk. Masukan lain sama dengan model utama (bagian 3), tanpa `hari_ke`: tanpa `hari_ke` akurasi
+  pasar sama (96,06% vs 96,08%), akurasi produk lebih baik (95,92% vs 95,49%), dan model tidak menarik
+  tren lurus ke 7 hari depan. Berkas: `data-science/ramalan_harga.py`.
+- **Model cadangan per pola data** (Mercaldo & Blume, 2020): baris hari pertama produk (belum ada harga
+  lama) ditebak model yang sama tanpa masukan harga lama, bukan model utama dengan harga kemarin diisi
+  median.
+- **Cuaca ke depan:** ramalan Open-Meteo 8 hari (`api.open-meteo.com/v1/forecast`), digabung dengan
+  arsip (arsip didahulukan). Salinan: `warehouse/cuaca_ramalan.parquet`.
+- **Latih ulang tiap kiriman** (Gama dkk., 2014): semua model dilatih ulang setiap `kirim_supabase.py`
+  jalan, jadi model mengikuti pergeseran pola harga.
+
+**Uji rolling origin** (Tashman, 2000). Dari setiap tanggal asal o (1 Des s.d. tanggal terakhir − 7),
+model dilatih hanya dengan data ≤ o, lalu meramal o+1 … o+7. Saat dipakai sungguhan, cuaca hari depan
+hanya berupa ramalan. Maka angka resmi dihitung dengan cuaca sesudah o dianggap tidak diketahui. Akurasi
+pasar = rata-rata harga semua produk per hari, yaitu yang digambar di situs. Pembanding = "harga
+terakhir tetap". Data 8 Nov – 11 Des 2026 (888 baris), 4 tanggal asal:
+
+| h | Akurasi pasar | Pembanding pasar | Akurasi produk | Pembanding produk |
+|---|---|---|---|---|
+| +1 | 95,7% | 95,6% | 98,8% | 99,8% |
+| +2 | 96,6% | 96,4% | 97,7% | 98,7% |
+| +3 | 97,6% | 96,8% | 96,7% | 97,4% |
+| +4 | 94,8% | 94,7% | 95,7% | 96,3% |
+| +5 | 95,3% | 95,2% | 94,5% | 95,2% |
+| +6 | 95,8% | 95,8% | 94,0% | 94,6% |
+| +7 | 96,7% | 96,9% | 94,2% | 94,7% |
+| rata-rata | **96,1%** | 95,9% | 95,9% | 96,7% |
+
+- Di tingkat pasar, ramalan setara dengan pembanding (+0,2 poin). Di tingkat produk, ramalan masih
+  sedikit di bawah pembanding (−0,8 poin). Sama seperti model utama: harga toko jarang berubah.
+- Dengan cuaca asli (bocoran masa depan) rata-rata pasar justru 95,9%, jadi cuaca hampir tidak membantu
+  ramalan pada data sependek ini.
+- Hanya 4 tanggal asal: angka ini masih goyah dan akan berubah setiap hari data bertambah. Situs
+  menampilkan angka terbaru (kolom `akurasi_uji`, dihitung ulang tiap kiriman).
+
+**Model cadangan.** Uji bertahap per hari (untuk tiap tanggal sejak hari ke-8: latih dengan semua hari
+sebelumnya, tebak produk yang baru muncul hari itu): akurasi **50,9%** (MAPE 49,1%, 43% baris dalam
+±20%, n = 14). Tebakan harga produk yang belum pernah terlihat memang sulit. Dampaknya ke garis B kecil,
+karena di situs model dilatih ulang dengan data hari itu juga: jarak garis B ke garis A paling jauh
+3,5% (sebelumnya 3,3%), dan 0 dari 34 hari lebih dari 5%.
+
+## 10. Rujukan
 
 1. Wang, H. H., Han, X., Jiang, Y., & Wu, G. (2022). Revealed consumers' preferences for fresh
    produce attributes in Chinese online markets: A case of domestic and imported apples.
@@ -189,3 +245,14 @@ Angka berubah setiap ada data harian baru.
 4. Duan, N. (1983). Smearing estimate: A nonparametric retransformation method. *Journal of the
    American Statistical Association*, 78(383), 605–610. https://doi.org/10.2307/2288126
    Dasar koreksi bias saat mengembalikan tebakan log ke rupiah.
+5. Ben Taieb, S., Bontempi, G., Atiya, A. F., & Sorjamaa, A. (2012). A review and comparison of
+   strategies for multi-step ahead time series forecasting based on the NN5 forecasting competition.
+   *Expert Systems with Applications*, 39(8), 7067–7083. Dasar ramalan "direct" per jarak hari.
+6. Mercaldo, S. F., & Blume, J. D. (2020). Missing data and prediction: the pattern submodel.
+   *Biostatistics*, 21(2), 236–252. https://doi.org/10.1093/biostatistics/kxy040
+   Dasar model cadangan untuk baris tanpa harga lama.
+7. Tashman, L. J. (2000). Out-of-sample tests of forecasting accuracy: an analysis and review.
+   *International Journal of Forecasting*, 16(4), 437–450. Dasar uji rolling origin.
+8. Gama, J., Žliobaitė, I., Bifet, A., Pechenizkiy, M., & Bouchachia, A. (2014). A survey on concept
+   drift adaptation. *ACM Computing Surveys*, 46(4), art. 44. https://doi.org/10.1145/2523813
+   Dasar melatih ulang model setiap ada data baru.
