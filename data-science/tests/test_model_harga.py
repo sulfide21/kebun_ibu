@@ -4,8 +4,8 @@ from datetime import date, timedelta
 import polars as pl
 import pytest
 
-from model_harga import (ambil_cuaca, fitur_cuaca, latih, muat_cuaca, prediksi, prediksi_harian,
-                         tambah_prediksi)
+from model_harga import (ambil_cuaca, ambil_ramalan_cuaca, fitur_cuaca, gabung_deret_cuaca, latih, muat_cuaca,
+                         muat_ramalan_cuaca, prediksi, prediksi_harian, tambah_prediksi)
 
 
 class Jawaban:
@@ -256,3 +256,46 @@ def test_tanpa_harga_kemarin_tidak_ditebak():
     assert tanpa.sum() == 3                                       # hari pertama 3 produk
     assert hasil["harga_prediksi"].filter(tanpa).null_count() == 3
     assert hasil["harga_prediksi"].filter(~tanpa).null_count() == 0
+
+
+# --- 11 Des: ramalan cuaca untuk ramalan harga 7 hari (spec ramalan-7-hari 5.3) ---
+
+def test_ambil_ramalan_cuaca_memakai_forecast_days():
+    palsu = GetPalsu(json_cuaca(date(2026, 12, 11), [29.6, 29.2], [5.9, 3.4]))
+    cuaca = ambil_ramalan_cuaca(hari=8, get=palsu)
+    assert cuaca.columns == ["tanggal", "suhu", "hujan"]
+    assert cuaca["tanggal"].to_list() == [date(2026, 12, 11), date(2026, 12, 12)]
+    assert palsu.params["forecast_days"] == 8
+    assert "start_date" not in palsu.params
+    assert palsu.params["latitude"] == -7.65 and palsu.params["longitude"] == 112.91
+    assert palsu.params["timezone"] == "Asia/Jakarta"
+
+
+def test_ambil_ramalan_cuaca_status_gagal_jadi_galat():
+    with pytest.raises(RuntimeError):
+        ambil_ramalan_cuaca(get=GetPalsu({}, status_code=500))
+
+
+def test_gabung_deret_cuaca_arsip_didahulukan_kecuali_kosong():
+    arsip = pl.DataFrame({"tanggal": [date(2026, 12, 9), date(2026, 12, 10)], "suhu": [30.0, None], "hujan": [1.0, None]})
+    ramalan = pl.DataFrame({"tanggal": [date(2026, 12, 10), date(2026, 12, 11)], "suhu": [29.0, 28.0], "hujan": [2.0, 3.0]})
+    g = gabung_deret_cuaca(arsip, ramalan)
+    assert g["tanggal"].to_list() == [date(2026, 12, 9), date(2026, 12, 10), date(2026, 12, 11)]
+    assert g["suhu"].to_list() == [30.0, 29.0, 28.0]
+    assert g["hujan"].to_list() == [1.0, 2.0, 3.0]
+
+
+def test_gabung_deret_cuaca_tanpa_ramalan():
+    arsip = pl.DataFrame({"tanggal": [date(2026, 12, 9)], "suhu": [30.0], "hujan": [1.0]})
+    assert gabung_deret_cuaca(arsip, None).equals(arsip)
+
+
+def test_muat_ramalan_cuaca_gagal_tanpa_salinan_none(tmp_path):
+    assert muat_ramalan_cuaca(tmp_path / "r.parquet", get=GetPalsu(galat=OSError("putus"))) is None
+
+
+def test_muat_ramalan_cuaca_gagal_pakai_salinan(tmp_path):
+    berkas = tmp_path / "r.parquet"
+    pertama = muat_ramalan_cuaca(berkas, get=GetPalsu(json_cuaca(date(2026, 12, 11), [29.6], [5.9])))
+    kedua = muat_ramalan_cuaca(berkas, get=GetPalsu(galat=OSError("putus")))
+    assert kedua.equals(pertama)

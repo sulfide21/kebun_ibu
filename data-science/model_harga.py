@@ -23,6 +23,7 @@ from sklearn.preprocessing import OneHotEncoder, StandardScaler
 log = logging.getLogger("model_harga")
 
 URL_CUACA = "https://archive-api.open-meteo.com/v1/archive"
+URL_RAMALAN_CUACA = "https://api.open-meteo.com/v1/forecast"   # ramalan 7 hari (11 Des)
 LINTANG = -7.65   # Pasuruan
 BUJUR = 112.91
 HARI_CUACA = 30   # cuaca diambil sejak 30 hari sebelum tanggal harga pertama (jendela hujan_30h)
@@ -37,16 +38,8 @@ KOLOM_CUACA = ["hujan_7h", "hujan_30h", "suhu_7h"]
 ALPHA = 10.0   # dipilih di data uji 20% (1–7 Des) dari 0,01/0,1/1/10/100, uji 70/20/10 urut tanggal 10 Des
 
 
-def ambil_cuaca(mulai: date, akhir: date, get=requests.get) -> pl.DataFrame:
-    """Suhu rata-rata (°C) dan jumlah hujan (mm) harian dari Open-Meteo; nilai kosong dibiarkan null."""
-    jawab = get(URL_CUACA, params={
-        "latitude": LINTANG,
-        "longitude": BUJUR,
-        "start_date": mulai.isoformat(),
-        "end_date": akhir.isoformat(),
-        "daily": "temperature_2m_mean,precipitation_sum",
-        "timezone": "Asia/Jakarta",
-    }, timeout=60)
+def _baca_harian(jawab) -> pl.DataFrame:
+    """Jawaban Open-Meteo (arsip atau ramalan) → tanggal, suhu, hujan; status ≠ 200 → RuntimeError."""
     if jawab.status_code != 200:
         raise RuntimeError(f"Open-Meteo menjawab status {jawab.status_code}")
     harian = jawab.json()["daily"]
@@ -56,6 +49,34 @@ def ambil_cuaca(mulai: date, akhir: date, get=requests.get) -> pl.DataFrame:
         "hujan": harian["precipitation_sum"],
     }, schema={"tanggal": pl.String, "suhu": pl.Float64, "hujan": pl.Float64}).with_columns(
         pl.col("tanggal").str.to_date())
+
+
+def _params_dasar() -> dict:
+    return {"latitude": LINTANG, "longitude": BUJUR, "daily": "temperature_2m_mean,precipitation_sum",
+            "timezone": "Asia/Jakarta"}
+
+
+def ambil_cuaca(mulai: date, akhir: date, get=requests.get) -> pl.DataFrame:
+    """Suhu rata-rata (°C) dan jumlah hujan (mm) harian dari Open-Meteo; nilai kosong dibiarkan null."""
+    return _baca_harian(get(URL_CUACA, params={
+        **_params_dasar(), "start_date": mulai.isoformat(), "end_date": akhir.isoformat()}, timeout=60))
+
+
+def ambil_ramalan_cuaca(hari: int = 8, get=requests.get) -> pl.DataFrame:
+    """Ramalan cuaca harian Open-Meteo mulai hari ini, `hari` hari (endpoint forecast, maks 16)."""
+    return _baca_harian(get(URL_RAMALAN_CUACA, params={**_params_dasar(), "forecast_days": hari}, timeout=60))
+
+
+def gabung_deret_cuaca(arsip: pl.DataFrame, ramalan: pl.DataFrame | None) -> pl.DataFrame:
+    """Deret cuaca arsip + ramalan. Tanggal yang ada di keduanya memakai arsip, kecuali nilai arsip null."""
+    if ramalan is None:
+        return arsip
+    g = arsip.join(ramalan, on="tanggal", how="full", coalesce=True, suffix="_ramalan")
+    return g.select(
+        "tanggal",
+        pl.coalesce("suhu", "suhu_ramalan").alias("suhu"),
+        pl.coalesce("hujan", "hujan_ramalan").alias("hujan"),
+    ).sort("tanggal")
 
 
 def fitur_cuaca(cuaca: pl.DataFrame) -> pl.DataFrame:
@@ -78,15 +99,15 @@ def fitur_cuaca(cuaca: pl.DataFrame) -> pl.DataFrame:
     )
 
 
-def muat_cuaca(mulai: date, akhir: date, berkas: Path, get=requests.get) -> pl.DataFrame | None:
-    """Ambil cuaca dan simpan salinannya; kalau gagal pakai salinan terakhir, kalau tidak ada None."""
+def _muat(ambil, berkas: Path, nama: str) -> pl.DataFrame | None:
+    """`ambil()` lalu simpan salinannya; kalau gagal pakai salinan terakhir, kalau tidak ada None."""
     try:
-        cuaca = ambil_cuaca(mulai, akhir, get)
+        cuaca = ambil()
     except Exception as e:
         if berkas.exists():
-            log.warning("cuaca gagal diambil (%s); pakai salinan %s", e, berkas.name)
+            log.warning("%s gagal diambil (%s); pakai salinan %s", nama, e, berkas.name)
             return pl.read_parquet(berkas)
-        log.warning("cuaca gagal diambil (%s) dan belum ada salinan; prediksi dikosongkan", e)
+        log.warning("%s gagal diambil (%s) dan belum ada salinan", nama, e)
         return None
     try:   # tulis lewat berkas sementara, supaya salinan tidak terpotong kalau laptop mati di tengah
         berkas.parent.mkdir(parents=True, exist_ok=True)
@@ -94,8 +115,18 @@ def muat_cuaca(mulai: date, akhir: date, berkas: Path, get=requests.get) -> pl.D
         cuaca.write_parquet(sementara)
         sementara.replace(berkas)
     except OSError as e:
-        log.warning("salinan cuaca gagal ditulis (%s); cuaca hari ini tetap dipakai", e)
+        log.warning("salinan %s gagal ditulis (%s); data hari ini tetap dipakai", nama, e)
     return cuaca
+
+
+def muat_cuaca(mulai: date, akhir: date, berkas: Path, get=requests.get) -> pl.DataFrame | None:
+    """Ambil cuaca arsip dan simpan salinannya; kalau gagal pakai salinan terakhir, kalau tidak ada None."""
+    return _muat(lambda: ambil_cuaca(mulai, akhir, get), berkas, "cuaca")
+
+
+def muat_ramalan_cuaca(berkas: Path, get=requests.get) -> pl.DataFrame | None:
+    """Ambil ramalan cuaca 8 hari dan simpan salinannya; pola sama dengan `muat_cuaca`."""
+    return _muat(lambda: ambil_ramalan_cuaca(8, get), berkas, "ramalan cuaca")
 
 
 # ---------------------------------------------------------------- model
