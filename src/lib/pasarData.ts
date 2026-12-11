@@ -7,6 +7,7 @@
  */
 import type { supabaseServer } from "./supabase/server";
 import type { HarianBaris, Pasar, Produk } from "./pasar";
+import type { Ramalan } from "./ramalan";
 import type { Urut } from "./tabelLonjakan";
 import type { Wilayah, saringanProduk } from "./wilayah";
 
@@ -128,6 +129,21 @@ export async function ambilProdukRentang(
     if (pasar !== "semua") q = q.eq("sumber", pasar);
     if (wilayah) q = q.in(wilayah.kolom, wilayah.kode);
     return q.order("tanggal").order("produk_key").range(dari, sampai).overrideTypes<Produk[], { merge: false }>();
+  });
+}
+
+const KOLOM_RAMALAN = "tanggal_dasar, tanggal, produk_key, harga_per_kg_dasar, harga_ramalan, akurasi_uji";
+
+/**
+ * Ramalan 7 hari (tabel `ramalan_manalagi`, isinya selalu satu tanggal dasar) dengan saringan pasar
+ * dan wilayah yang sama dengan `ambilProdukRentang`.
+ */
+export async function ambilRamalan(sb: SupabaseClient, pasar: Pasar, wilayah?: SaringanProduk): Promise<Ramalan[]> {
+  return ambilSemua<Ramalan>((dari, sampai) => {
+    let q = sb.from("ramalan_manalagi").select(KOLOM_RAMALAN);
+    if (pasar !== "semua") q = q.eq("sumber", pasar);
+    if (wilayah) q = q.in(wilayah.kolom, wilayah.kode);
+    return q.order("tanggal").order("produk_key").range(dari, sampai).overrideTypes<Ramalan[], { merge: false }>();
   });
 }
 
