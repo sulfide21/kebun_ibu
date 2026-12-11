@@ -44,3 +44,6 @@ $grm$;
 
 revoke all on function public.ganti_ramalan_manalagi(jsonb) from public, anon, authenticated;
 grant execute on function public.ganti_ramalan_manalagi(jsonb) to service_role;
+
+-- Supaya PostgREST langsung mengenal tabel dan fungsi baru (pola migrasi 20261113 dan 20261115).
+notify pgrst, 'reload schema';
