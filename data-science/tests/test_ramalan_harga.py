@@ -169,3 +169,23 @@ def test_ramalan_harian_cuaca_gagal_tetap_meramal(tmp_path):
     r = ramalan_harian(b, b["tanggal"].max(), tmp_path / "a.parquet", tmp_path / "b.parquet",
                        get=GetPalsu(galat=OSError("putus")))
     assert r.height == 21
+
+
+def test_akurasi_per_h_asal_dibatasi_28_hari_terakhir(monkeypatch):
+    """Temuan review 11 Des: uji dari 1 Des tiap kiriman makin lambat (kuadratik). Asal dibatasi ke
+    28 hari terakhir yang bisa diuji, jadi waktunya tetap dan akurasi mengikuti pola terbaru."""
+    import ramalan_harga
+    dicatat = {}
+    asli = ramalan_harga.uji_rolling
+
+    def uji_palsu(riwayat, fitur, mulai, bekukan):
+        dicatat["mulai"] = mulai
+        return asli(riwayat, fitur, mulai=mulai, bekukan=bekukan)
+
+    monkeypatch.setattr(ramalan_harga, "uji_rolling", uji_palsu)
+    b = baris_buatan(TIGA_PRODUK, hari=60)                    # 8 Nov … 6 Jan; batas = 2 Des > 20 Nov
+    akhir = b["tanggal"].max()
+    ramalan_harga.akurasi_per_h(mentah(b), None, mulai=date(2026, 11, 20))
+    assert dicatat["mulai"] == akhir - timedelta(days=7 + 28)
+    ramalan_harga.akurasi_per_h(mentah(b), None, mulai=akhir - timedelta(days=10))
+    assert dicatat["mulai"] == akhir - timedelta(days=10)    # mulai yang lebih baru tetap dipakai

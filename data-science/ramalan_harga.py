@@ -137,6 +137,10 @@ def ramal(riwayat: pl.DataFrame, fitur: pl.DataFrame | None, dasar: date,
 # ---------------------------------------------------------------- uji rolling origin (Tashman 2000)
 
 MULAI_UJI = date(2026, 12, 1)   # asal uji pertama (spec 5.7)
+# Kiriman harian hanya menguji 28 tanggal asal terakhir (temuan review 11 Des): uji dari 1 Des makin lambat
+# secara kuadratik (±20 detik di 100 hari, ±3 menit di 1 tahun) dan menenggelamkan pola terbaru.
+# evaluasi_ramalan.py tetap menguji seluruh riwayat.
+JENDELA_UJI_HARI = 28
 KOLOM_UJI = ["h", "akurasi_pasar", "akurasi_pasar_naif", "akurasi_produk", "akurasi_produk_naif", "n_asal"]
 
 
@@ -189,7 +193,11 @@ def uji_rolling(riwayat_mentah: pl.DataFrame, fitur: pl.DataFrame | None, mulai:
 
 def akurasi_per_h(riwayat_mentah: pl.DataFrame, fitur: pl.DataFrame | None,
                   mulai: date = MULAI_UJI) -> dict[int, float]:
-    """{h: akurasi pasar tanpa bocoran cuaca} untuk kolom `akurasi_uji`; {} kalau belum ada tanggal asal."""
+    """{h: akurasi pasar tanpa bocoran cuaca} untuk kolom `akurasi_uji`; {} kalau belum ada tanggal asal.
+    Hanya JENDELA_UJI_HARI tanggal asal terakhir yang diuji."""
+    if not riwayat_mentah.is_empty():
+        akhir = riwayat_mentah["tanggal"].max()
+        mulai = max(mulai, akhir - timedelta(days=HARI_RAMALAN + JENDELA_UJI_HARI))
     u = uji_rolling(riwayat_mentah, fitur, mulai=mulai, bekukan=True)
     return {int(h): float(a) for h, a in u.select("h", "akurasi_pasar").iter_rows()}
 
