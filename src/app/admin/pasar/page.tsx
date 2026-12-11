@@ -13,7 +13,9 @@ import {
   ubahRataRata,
   tanggalPanjang,
 } from "@/lib/pasar";
-import { ambilBatas, ambilDaftarWilayah, ambilHarian, ambilLonjakanHalaman, ambilProdukRentang } from "@/lib/pasarData";
+import { ambilBatas, ambilDaftarWilayah, ambilHarian, ambilLonjakanHalaman, ambilProdukRentang, ambilRamalan } from "@/lib/pasarData";
+import { deretRamalan, ramalanSegar, type TitikRamalan } from "@/lib/ramalan";
+import type { Pasar as PilihanPasar, Satuan } from "@/lib/pasar";
 import { bacaTabel } from "@/lib/tabelLonjakan";
 import { pilihWilayah, saringanProduk } from "@/lib/wilayah";
 import AngkaUtama from "./AngkaUtama";
@@ -79,6 +81,31 @@ async function siapkanTabel(sb: SupabaseServer, sp: Sp, query: string): Promise<
     ...dasar, ...halaman, rentang: pilih.rentang, mulai: pilih.mulai, akhir: pilih.akhir, status,
     pesan: halaman.jumlah === 0 ? "Tidak ada toko yang melonjak untuk saringan ini." : null,
   };
+}
+
+/**
+ * Titik ramalan 7 hari untuk grafik Lonjakan pasar (spec ramalan-7-hari 5.6). Kosong kalau grafik
+ * bukan per hari, rentang tidak berakhir di tanggal data terakhir, garis A kosong di tanggal itu,
+ * atau ramalan basi. Tabel belum ada (migrasi belum dijalankan) → kosong, halaman tetap tampil.
+ */
+async function siapkanRamalan(
+  sb: SupabaseServer,
+  pasar: PilihanPasar,
+  saringWilayah: ReturnType<typeof saringanProduk>,
+  k: { satuan: Satuan; akhir: string; akhirData: string; tanggalTerakhir: string | null; ubahTerakhir: number | null },
+): Promise<TitikRamalan[]> {
+  if (k.satuan !== "hari" || k.akhir !== k.akhirData || k.tanggalTerakhir !== k.akhirData || k.ubahTerakhir === null) {
+    return [];
+  }
+  let baris;
+  try {
+    baris = await ambilRamalan(sb, pasar, saringWilayah);
+  } catch (e) {
+    console.error("ramalan_manalagi tidak bisa dibaca", e);
+    return [];
+  }
+  if (!baris.length || !ramalanSegar(baris[0].tanggal_dasar, k.akhirData, new Date())) return [];
+  return deretRamalan(baris, k.ubahTerakhir);
 }
 
 export default async function Pasar({
@@ -150,6 +177,13 @@ export default async function Pasar({
   const ubah = ubahRataRata(barisProduk, titik.map((t) => t.tanggal), satuan);
   // Garis prediksi model (dicentang di grafik): dasar = harga asli titik pertama, sama dengan `ubah`.
   const prediksi = ubahPrediksi(barisProduk, titik.map((t) => t.tanggal), satuan);
+  const ramalan = await siapkanRamalan(sb, filter.pasar, saringWilayah, {
+    satuan,
+    akhir,
+    akhirData: batas.akhir,
+    tanggalTerakhir: titik[titik.length - 1]?.tanggal ?? null,
+    ubahTerakhir: ubah[ubah.length - 1] ?? null,
+  });
   const hist = produk.length ? histogram(produk.map((p) => p.harga_per_kg)) : null;
 
   return (
@@ -183,7 +217,7 @@ export default async function Pasar({
       )}
 
       <Kartu judul="Lonjakan pasar">
-        <GrafikLonjakan titik={titik} ubah={ubah} prediksi={prediksi} satuan={satuan} />
+        <GrafikLonjakan titik={titik} ubah={ubah} prediksi={prediksi} ramalan={ramalan} satuan={satuan} />
       </Kartu>
 
       {kartuTabel}

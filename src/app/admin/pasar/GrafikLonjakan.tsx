@@ -15,6 +15,7 @@ import {
 } from "recharts";
 import { useState } from "react";
 import { AMBANG_PASAR, AMBANG_TOKO, labelSumbu, tanggalPanjang, type Satuan, type Titik } from "@/lib/pasar";
+import { gabungRamalan, rentangAkurasi, type TitikRamalan } from "@/lib/ramalan";
 import { KotakTooltip, SUMBU, WARNA, titikGaris } from "./gaya";
 
 type PropsLabel = { x?: number | string; y?: number | string; width?: number | string; height?: number | string; value?: unknown };
@@ -43,12 +44,15 @@ function labelUjung(arah: "atas" | "bawah") {
   };
 }
 
+const angka1 = (v: number) => v.toLocaleString("id-ID", { maximumFractionDigits: 1 });
 const persen = (v: number) => `${v > 0 ? "+" : ""}${v.toLocaleString("id-ID", { maximumFractionDigits: 1 })}%`;
 
 /**
  * Grafik 6: atas = perubahan harga rata-rata per kg vs titik berdata pertama di rentang
  * (`ubahRataRata`, pita abu = ±5%); garis B oranye putus-putus = tebakan model (`ubahPrediksi`),
  * hanya kalau dicentang (mati saat dibuka; centang tidak tampil kalau belum ada tebakan);
+ * ramalan 7 hari (`deretRamalan`, oranye putus-putus di area berlatar "ramalan") menyambung dari
+ * titik terakhir garis A, juga di balik centang yang sama; sumbu x diperpanjang 7 hari;
  * bawah = jumlah toko yang naik (merah, ke atas) dan turun (biru, ke bawah).
  * Kedua grafik berbagi sumbu x dan tooltip (`syncId`).
  */
@@ -56,6 +60,7 @@ export default function GrafikLonjakan({
   titik,
   ubah,
   prediksi,
+  ramalan,
   satuan,
 }: {
   titik: Titik[];
@@ -63,12 +68,17 @@ export default function GrafikLonjakan({
   ubah: (number | null)[];
   /** Sejajar dengan `titik`; null = titik tanpa tebakan model. */
   prediksi: (number | null)[];
+  /** Titik ramalan sesudah titik terakhir (kosong = tidak ditampilkan: basi, bukan harian, dll.). */
+  ramalan: TitikRamalan[];
   satuan: Satuan;
 }) {
   const [tampilPrediksi, setTampilPrediksi] = useState(false);
-  const adaPrediksi = prediksi.some((v) => v !== null);
+  const adaRamalan = ramalan.length > 0;
+  const adaPrediksi = prediksi.some((v) => v !== null) || adaRamalan;
   const garisB = adaPrediksi && tampilPrediksi;
-  const data = titik.map((t, i) => {
+  const garisR = adaRamalan && tampilPrediksi;
+  const akurasiR = rentangAkurasi(ramalan);
+  const dataLama = titik.map((t, i) => {
     return {
       tanggal: t.tanggal,
       ubah: ubah[i] ?? null,
@@ -77,11 +87,19 @@ export default function GrafikLonjakan({
       turun: t.turun === null ? null : -t.turun,
     };
   });
+  const data = gabungRamalan(dataLama, garisR ? ramalan : [], ubah[ubah.length - 1] ?? null, {
+    ubah: null,
+    prediksi: null,
+    naik: null,
+    turun: null,
+  });
+  const depan = data.filter((d) => d.masaDepan);
   type Baris = (typeof data)[number];
 
   const ambang = AMBANG_PASAR * 100;
   // Kelipatan 10 supaya garis bantu rapi: ±10/±5, ±20/±10, ±30/±15, ...
-  const terbesar = (d: Baris) => Math.max(Math.abs(d.ubah ?? 0), garisB ? Math.abs(d.prediksi ?? 0) : 0);
+  const terbesar = (d: Baris) =>
+    Math.max(Math.abs(d.ubah ?? 0), garisB ? Math.abs(d.prediksi ?? 0) : 0, Math.abs(d.ramalan ?? 0));
   const batasAtas = Math.ceil(Math.max(ambang * 2, ...data.map((d) => terbesar(d) * 1.3)) / 10) * 10;
   const garisBantu = [-batasAtas, -batasAtas / 2, 0, batasAtas / 2, batasAtas];
   const batasBawah = Math.ceil(Math.max(2, ...data.map((d) => Math.max(d.naik ?? 0, -(d.turun ?? 0)) * 1.4)));
@@ -127,6 +145,19 @@ export default function GrafikLonjakan({
                 </svg>
                 prediksi model (belum diuji)
               </span>
+              {garisR && (
+                <span className="flex items-center gap-1.5">
+                  <svg width="20" height="10" aria-hidden="true">
+                    <rect x="0" y="0" width="20" height="10" fill={WARNA.oranye} fillOpacity={0.12} />
+                    <line x1="0" y1="5" x2="20" y2="5" stroke={WARNA.oranye} strokeWidth="2" strokeDasharray="6 4" />
+                  </svg>
+                  ramalan 7 hari (
+                  {akurasiR
+                    ? `akurasi uji ${angka1(akurasiR[0])}–${angka1(akurasiR[1])}%`
+                    : "belum diuji"}
+                  )
+                </span>
+              )}
             </span>
           )}
         </div>
@@ -150,11 +181,36 @@ export default function GrafikLonjakan({
         />
         <ReferenceArea y1={-ambang} y2={ambang} fill={WARNA.grid} fillOpacity={0.6} stroke="none" />
         <ReferenceLine y={0} stroke={WARNA.sumbu} />
+        {depan.length > 0 && (
+          <ReferenceArea
+            x1={depan[0].tanggal}
+            x2={depan[depan.length - 1].tanggal}
+            fill={WARNA.oranye}
+            fillOpacity={0.08}
+            stroke="none"
+            label={{ value: "ramalan", position: "insideTop", fill: WARNA.tinta2, fontSize: 12 }}
+          />
+        )}
         <Tooltip
           cursor={{ stroke: WARNA.sumbu, strokeWidth: 1 }}
           content={({ active, payload, label }) => {
             if (!active || !payload?.length) return null;
             const d = payload[0].payload as Baris;
+            if (d.masaDepan) {
+              const akurasi = d.akurasi === null ? "belum diuji" : `akurasi uji ${angka1(d.akurasi)}%`;
+              return (
+                <KotakTooltip
+                  judul={`${judulTooltip(String(label))} · ramalan`}
+                  baris={[
+                    {
+                      warna: WARNA.oranye,
+                      nama: `ramalan (${akurasi})`,
+                      nilai: d.ramalan === null ? "–" : persen(d.ramalan),
+                    },
+                  ]}
+                />
+              );
+            }
             return (
               <KotakTooltip
                 judul={judulTooltip(String(label))}
@@ -187,6 +243,17 @@ export default function GrafikLonjakan({
         {garisB && (
           <Line
             dataKey="prediksi"
+            stroke={WARNA.oranye}
+            strokeWidth={2}
+            strokeDasharray="6 4"
+            dot={false}
+            connectNulls={false}
+            isAnimationActive={false}
+          />
+        )}
+        {garisR && (
+          <Line
+            dataKey="ramalan"
             stroke={WARNA.oranye}
             strokeWidth={2}
             strokeDasharray="6 4"

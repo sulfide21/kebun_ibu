@@ -63,3 +63,33 @@ export function rentangAkurasi(titik: TitikRamalan[]): [number, number] | null {
   const ada = titik.map((t) => t.akurasi).filter((a): a is number => a !== null);
   return ada.length ? [Math.min(...ada), Math.max(...ada)] : null;
 }
+
+/**
+ * Data grafik + 7 baris masa depan untuk garis ramalan. Baris terakhir yang sudah ada diberi
+ * `ramalan = ubahTerakhir` supaya garis ramalan menyambung dari titik terakhir garis A. Baris
+ * masa depan memakai `kosong` untuk kolom data lain (tanpa harga asli, tanpa batang toko).
+ * Tanpa ramalan: data dikembalikan dengan `ramalan = null` dan tanpa baris tambahan.
+ */
+export function gabungRamalan<D extends { tanggal: string }>(
+  data: D[],
+  ramalan: TitikRamalan[],
+  ubahTerakhir: number | null,
+  kosong: Omit<D, "tanggal">,
+): (D & { ramalan: number | null; akurasi: number | null; masaDepan: boolean })[] {
+  const ada = ramalan.length > 0 && ubahTerakhir !== null;
+  const lama = data.map((d, i) => ({
+    ...d,
+    ramalan: ada && i === data.length - 1 ? ubahTerakhir : null,
+    akurasi: null,
+    masaDepan: false,
+  }));
+  if (!ada) return lama;
+  const depan = ramalan.map((t) => ({
+    ...(kosong as D),
+    tanggal: t.tanggal,
+    ramalan: t.ubah,
+    akurasi: t.akurasi,
+    masaDepan: true,
+  }));
+  return [...lama, ...depan];
+}

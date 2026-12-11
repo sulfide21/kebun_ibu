@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deretRamalan, ramalanSegar, rentangAkurasi, type Ramalan } from "./ramalan";
+import { deretRamalan, gabungRamalan, ramalanSegar, rentangAkurasi, type Ramalan, type TitikRamalan } from "./ramalan";
 
 const baris = (tanggal: string, produk_key: string, dasar: number, ramalan: number, akurasi: number | null = 96): Ramalan => ({
   tanggal_dasar: "2026-12-10",
@@ -67,5 +67,32 @@ describe("rentangAkurasi", () => {
   it("semua null → null", () => {
     expect(rentangAkurasi([{ tanggal: "2026-12-11", ubah: 0, akurasi: null }])).toBeNull();
     expect(rentangAkurasi([])).toBeNull();
+  });
+});
+
+describe("gabungRamalan", () => {
+  const tujuhTitik: TitikRamalan[] = Array.from({ length: 7 }, (_, i) => ({
+    tanggal: `2026-12-${String(11 + i).padStart(2, "0")}`,
+    ubah: 4 + i,
+    akurasi: 96,
+  }));
+  const data = [
+    { tanggal: "2026-12-09", ubah: 2 as number | null },
+    { tanggal: "2026-12-10", ubah: 4 as number | null },
+  ];
+
+  it("menyambung di titik terakhir dan menambah 7 baris masa depan", () => {
+    const g = gabungRamalan(data, tujuhTitik, 4, { ubah: null });
+    expect(g).toHaveLength(9);
+    expect(g[0]).toMatchObject({ ramalan: null, masaDepan: false, ubah: 2 });
+    expect(g[1]).toMatchObject({ ramalan: 4, masaDepan: false, ubah: 4 });
+    expect(g[2]).toMatchObject({ tanggal: "2026-12-11", ramalan: 4, akurasi: 96, masaDepan: true, ubah: null });
+    expect(g[8].tanggal).toBe("2026-12-17");
+  });
+
+  it("tanpa ramalan data tidak berubah panjang dan tidak ada sambungan", () => {
+    const g = gabungRamalan(data, [], 4, { ubah: null });
+    expect(g).toHaveLength(2);
+    expect(g.every((b) => b.ramalan === null && !b.masaDepan)).toBe(true);
   });
 });
