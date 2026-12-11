@@ -152,46 +152,65 @@ def _masukan(baris: pl.DataFrame) -> pl.DataFrame:
     )
 
 
-def latih(baris: pl.DataFrame, alpha: float = ALPHA) -> Pipeline:
-    """Ridge pada log(harga_per_kg). `baris` sudah bercuaca (gabung_cuaca). Cuaca kosong diisi median.
+# Model cadangan (11 Des, opsi 3): tanpa harga lama, untuk hari pertama produk (submodel per pola data).
+FITUR_ANGKA_0 = [f for f in FITUR_ANGKA if f not in ("log_harga_kemarin", "kemarin_kosong")]
 
-    exp(tebakan log) mendekati median/rata-rata geometrik, padahal garis A rata-rata biasa; faktor
-    smearing Duan (1983) = rata-rata exp(sisaan) disimpan di `model.faktor_duan_` dan dipakai `prediksi`.
-    """
-    model = Pipeline([
+
+def buat_pipeline(fitur_angka: list[str], alpha: float = ALPHA) -> Pipeline:
+    """One-hot `FITUR_KATEGORI` + (imputer median, scaler) `fitur_angka` → Ridge."""
+    return Pipeline([
         ("masukan", ColumnTransformer([
             ("kategori", OneHotEncoder(handle_unknown="ignore"), FITUR_KATEGORI),
-            ("angka", make_pipeline(SimpleImputer(strategy="median"), StandardScaler()), FITUR_ANGKA),
+            ("angka", make_pipeline(SimpleImputer(strategy="median"), StandardScaler()), fitur_angka),
         ])),
         ("ridge", Ridge(alpha=alpha)),
     ])
-    x = _masukan(baris)
-    y = np.log(baris["harga_per_kg"].cast(pl.Float64).to_numpy())
+
+
+def latih_log(x: pl.DataFrame, harga: pl.Series, fitur_angka: list[str], alpha: float = ALPHA) -> Pipeline:
+    """Ridge pada log(harga). exp(tebakan log) mendekati median/rata-rata geometrik, padahal garis A
+    rata-rata biasa; faktor smearing Duan (1983) = rata-rata exp(sisaan) disimpan di `faktor_duan_`."""
+    model = buat_pipeline(fitur_angka, alpha)
+    y = np.log(harga.cast(pl.Float64).to_numpy())
     model.fit(x, y)
     model.faktor_duan_ = float(np.mean(np.exp(y - model.predict(x))))
     return model
 
 
+def tebak_harga(model: Pipeline, x: pl.DataFrame) -> pl.Series:
+    """Tebakan harga per kg (rupiah, dibulatkan) dari masukan `x` yang sudah jadi."""
+    faktor = getattr(model, "faktor_duan_", 1.0)
+    return pl.Series("harga_prediksi", np.exp(model.predict(x)) * faktor).round(0)
+
+
+def latih(baris: pl.DataFrame, alpha: float = ALPHA) -> Pipeline:
+    """Model utama pada log(harga_per_kg). `baris` sudah bercuaca (gabung_cuaca). Cuaca kosong diisi median."""
+    return latih_log(_masukan(baris), baris["harga_per_kg"], FITUR_ANGKA, alpha)
+
+
 def prediksi(model: Pipeline, baris: pl.DataFrame) -> pl.Series:
     """Tebakan harga per kg (rupiah, dibulatkan), sejajar dengan `baris`."""
-    faktor = getattr(model, "faktor_duan_", 1.0)
-    return pl.Series("harga_prediksi", np.exp(model.predict(_masukan(baris))) * faktor).round(0)
+    return tebak_harga(model, _masukan(baris))
 
 
 def tambah_prediksi(baris: pl.DataFrame, fitur: pl.DataFrame | None) -> pl.DataFrame:
     """`baris` + kolom harga_prediksi. Tanpa cuaca, tanpa baris, atau model galat: kolom null,
     supaya pengiriman harga tetap jalan (garis prediksi saja yang tidak tampil).
-    Baris tanpa harga kemarin (`harga_sebelumnya` null) selalu null."""
+    Baris tanpa harga kemarin (`harga_sebelumnya` null) ditebak model cadangan tanpa harga lama."""
     kosong = baris.with_columns(pl.lit(None, pl.Float64).alias("harga_prediksi"))
     if fitur is None or baris.is_empty():
         return kosong
     try:
         lengkap = gabung_cuaca(baris, fitur)
         tebak = prediksi(latih(lengkap), lengkap)
-        # Pilihan pengguna 10 Des: baris tanpa harga kemarin (hari pertama produk) tetap ikut melatih,
-        # tapi tidak ditebak; tanpa itu tebakannya meleset jauh (8 Nov: garis B -15%).
+        # Pilihan pengguna 11 Des (opsi 3, menggantikan "kosongkan" 10 Des): hari pertama produk
+        # ditebak model cadangan yang tidak memakai harga lama sama sekali (Mercaldo & Blume 2020),
+        # bukan model utama dengan harga kemarin diisi median (8 Nov: garis B -15%).
+        x = _masukan(lengkap)
+        cadangan = tebak_harga(latih_log(x, lengkap["harga_per_kg"], FITUR_ANGKA_0), x)
         return baris.with_columns(
-            pl.when(pl.col("harga_sebelumnya").is_not_null()).then(tebak).alias("harga_prediksi"))
+            pl.when(pl.col("harga_sebelumnya").is_not_null()).then(tebak).otherwise(cadangan)
+            .alias("harga_prediksi"))
     except Exception:
         log.exception("model harga gagal; harga_prediksi dikosongkan")
         return kosong

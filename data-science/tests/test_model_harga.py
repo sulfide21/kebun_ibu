@@ -246,16 +246,25 @@ def test_koreksi_duan_rata_rata_tebakan_mendekati_rata_rata_asli():
     assert abs(tebak.mean() / baris["harga_per_kg"].mean() - 1) < 0.02
 
 
-def test_tanpa_harga_kemarin_tidak_ditebak():
-    """Pilihan pengguna 10 Des: hari pertama sebuah produk (belum ada harga kemarin) tidak ditebak,
-    supaya garis B tidak meleset -15% di hari pertama rentang."""
-    baris = baris_buatan(TIGA_PRODUK)
+def test_baris_tanpa_harga_kemarin_ditebak_model_cadangan():
+    """Pilihan pengguna 11 Des (opsi 3): hari pertama produk ditebak model cadangan tanpa harga lama
+    (submodel per pola data, Mercaldo & Blume 2020), tidak lagi dikosongkan."""
+    baris = baris_buatan(TIGA_PRODUK, hari=60)
     fitur = cuaca_fitur_untuk(baris)
     hasil = tambah_prediksi(baris.drop("hujan_7h", "hujan_30h", "suhu_7h"), fitur)
-    tanpa = hasil["harga_sebelumnya"].is_null()
-    assert tanpa.sum() == 3                                       # hari pertama 3 produk
-    assert hasil["harga_prediksi"].filter(tanpa).null_count() == 3
-    assert hasil["harga_prediksi"].filter(~tanpa).null_count() == 0
+    pertama = hasil.filter(pl.col("harga_sebelumnya").is_null())
+    assert pertama.height == 3 and pertama["harga_prediksi"].null_count() == 0
+    # model cadangan tanpa harga lama: masih dalam ±25% harga asli untuk data tetap ini
+    assert ((pertama["harga_prediksi"] / pertama["harga_per_kg"] - 1).abs() < 0.25).all()
+
+
+def test_baris_berharga_kemarin_tetap_model_utama():
+    baris = baris_buatan(TIGA_PRODUK, hari=60)
+    fitur = cuaca_fitur_untuk(baris)
+    hasil = tambah_prediksi(baris.drop("hujan_7h", "hujan_30h", "suhu_7h"), fitur)
+    utama = prediksi(latih(baris), baris)
+    ada = baris["harga_sebelumnya"].is_not_null()
+    assert hasil["harga_prediksi"].filter(ada).to_list() == utama.filter(ada).to_list()
 
 
 # --- 11 Des: ramalan cuaca untuk ramalan harga 7 hari (spec ramalan-7-hari 5.3) ---
