@@ -30,11 +30,13 @@ from curl_cffi import requests
 
 from dashboard_manalagi import daftar_wilayah, hitung
 from model_harga import prediksi_harian
+from ramalan_harga import SKEMA_RAMALAN, ramalan_harian
 from run import TIDAK_LENGKAP
 
 DASAR = Path(__file__).resolve().parent
 GUDANG = DASAR / "warehouse" / "harga_buah.duckdb"
 BERKAS_CUACA = GUDANG.parent / "cuaca.parquet"   # salinan cuaca Open-Meteo (model_harga.py)
+BERKAS_RAMALAN_CUACA = GUDANG.parent / "cuaca_ramalan.parquet"   # salinan ramalan cuaca (ramalan_harga.py)
 TERKIRIM = DASAR / "warehouse" / "terkirim"
 ENV = DASAR.parent / ".env.local"
 LOG = DASAR / "logs" / "kirim_supabase.log"
@@ -46,6 +48,10 @@ log = logging.getLogger("kirim_supabase")
 # HANYA sesudah web membaca `.eq("wilayah", "semua")`, lalu jalankan `--semua` sekali
 # (docs/superpowers/specs/2026-11-14-filter-wilayah-design.md, "Urutan supaya tidak ada yang rusak").
 KIRIM_PER_WILAYAH = True
+
+# Ramalan 7 hari ke tabel ramalan_manalagi (spec 2026-12-11-ramalan-7-hari 5.5). False → tabel dikosongkan,
+# situs tidak menampilkan ramalan (misalnya kalau ramalan kalah dari "harga terakhir tetap").
+KIRIM_RAMALAN = True
 
 # Kolom yang disetujui 13 Nov (spec "Tabel Supabase") + kode wilayah 14 Nov; sisanya langkah
 # antara, tetap di laptop. Kolom yang belum ada di Supabase diabaikan jsonb_populate_recordset.
@@ -267,6 +273,21 @@ def kirim_daftar_wilayah(daftar: pl.DataFrame, kirim: Callable[[dict], None]) ->
     return daftar.height
 
 
+def tanggal_dasar(folder: Path) -> date | None:
+    """Tanggal terakhir yang benar-benar terkirim (salinan terkirim), dasar ramalan; None kalau belum ada."""
+    salinan = baca_terkirim(folder)
+    if salinan is None or salinan[0].is_empty():
+        return None
+    return salinan[0]["tanggal"].max()
+
+
+def kirim_ramalan(ramalan: pl.DataFrame, kirim: Callable[[dict], None]) -> int:
+    """Ganti seluruh isi `ramalan_manalagi` (fungsi ganti_ramalan_manalagi); mengembalikan jumlah baris."""
+    baris = ramalan.with_columns(pl.col(pl.Date).dt.strftime("%Y-%m-%d")).to_dicts()
+    kirim({"p_baris": baris})
+    return len(baris)
+
+
 def baca_argumen(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--semua", action="store_true", help="kirim ulang semua tanggal, abaikan salinan terkirim")
@@ -299,6 +320,15 @@ def main(argv: list[str] | None = None) -> int:
             n = kirim_daftar_wilayah(daftar_wilayah(baris),
                                      buat_pengirim(url, kunci, fungsi="ganti_pasar_wilayah"))
             log.info("daftar wilayah: %d baris", n)
+        if not arg.coba:
+            try:   # ramalan tidak boleh menggagalkan kiriman harga yang sudah berhasil
+                dasar = tanggal_dasar(tujuan)
+                ramalan = (ramalan_harian(baris, dasar, BERKAS_CUACA, BERKAS_RAMALAN_CUACA) if KIRIM_RAMALAN
+                           else pl.DataFrame(schema=SKEMA_RAMALAN))
+                n = kirim_ramalan(ramalan, buat_pengirim(url, kunci, fungsi="ganti_ramalan_manalagi"))
+                log.info("ramalan 7 hari: %d baris (dasar %s)", n, dasar)
+            except Exception:
+                log.exception("ramalan gagal dikirim; kiriman harga tetap berhasil")
     except Exception:
         log.exception("gagal mengirim ke Supabase")
         return 1

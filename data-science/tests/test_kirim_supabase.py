@@ -524,3 +524,117 @@ def test_salinan_tanpa_harga_prediksi_dianggap_lama(tmp_path):
     pl.DataFrame({k: [None] for k in KOLOM_HARIAN}).write_parquet(tmp_path / BERKAS[1])
 
     assert baca_terkirim(tmp_path) is None
+
+
+# --- 11 Des: ramalan 7 hari ke tabel ramalan_manalagi (spec ramalan-7-hari 5.5) ---
+
+from ramalan_harga import KOLOM_RAMALAN, SKEMA_RAMALAN   # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def tanpa_ramalan(monkeypatch):
+    """Tes main tidak boleh memanggil Open-Meteo atau melatih model ramalan."""
+    import kirim_supabase
+    monkeypatch.setattr(kirim_supabase, "ramalan_harian",
+                        lambda baris, dasar, a, b, get=None: pl.DataFrame(schema=SKEMA_RAMALAN))
+
+
+def satu_ramalan() -> pl.DataFrame:
+    return pl.DataFrame([{"tanggal_dasar": j(5), "tanggal": j(6), "produk_key": "a", "sumber": "blibli",
+                          "nama_toko": "Toko a", "provinsi_kode": "35", "kabkota_kode": "35.01",
+                          "harga_per_kg_dasar": 30000.0, "harga_ramalan": 30500.0, "akurasi_uji": 96.1}],
+                        schema=SKEMA_RAMALAN)
+
+
+def test_kirim_ramalan_json_aman():
+    from kirim_supabase import kirim_ramalan
+    terima = []
+    assert kirim_ramalan(satu_ramalan(), terima.append) == 1
+    [isi] = terima
+    assert list(isi) == ["p_baris"]
+    assert isi["p_baris"][0]["tanggal"] == j(6).isoformat()
+    assert isi["p_baris"][0]["tanggal_dasar"] == j(5).isoformat()
+    assert set(isi["p_baris"][0]) == set(KOLOM_RAMALAN)
+    json.dumps(isi)
+
+
+def test_tanggal_dasar_dari_salinan_terkirim(tmp_path, buat_gudang):
+    from kirim_supabase import tanggal_dasar
+    assert tanggal_dasar(tmp_path) is None
+    data = data_dari(buat_gudang, datar("a", range(1, 4)))
+    simpan_terkirim(tmp_path, None, data, [j(1), j(2), j(3)])
+    assert tanggal_dasar(tmp_path) == j(3)
+
+
+@pytest.fixture
+def main_palsu(monkeypatch, tmp_path):
+    """main() tanpa gudang, tanpa jaringan: semua panggilan RPC dicatat per nama fungsi."""
+    import duckdb
+    import kirim_supabase
+
+    gudang = tmp_path / "g.duckdb"
+    duckdb.connect(str(gudang)).close()
+    monkeypatch.setattr(kirim_supabase, "GUDANG", gudang)
+    monkeypatch.setattr(kirim_supabase, "LOG", tmp_path / "logs" / "k.log")
+    monkeypatch.setattr(kirim_supabase, "TERKIRIM", tmp_path / "terkirim")
+    monkeypatch.setattr(kirim_supabase, "baca_kunci", lambda env: ("http://127.0.0.1:9", "x"))
+    monkeypatch.setattr(kirim_supabase, "tarikan_tidak_lengkap", lambda con: [])
+    monkeypatch.setattr(kirim_supabase, "hitung", lambda con, mulai, kecuali=(): (pl.DataFrame({"tanggal": [j(5)]}), pl.DataFrame()))
+    monkeypatch.setattr(kirim_supabase, "prediksi_harian", lambda baris, berkas, get=None: baris)
+    monkeypatch.setattr(kirim_supabase, "untuk_dikirim", lambda b, h: (b, h))
+    monkeypatch.setattr(kirim_supabase, "daftar_wilayah", lambda baris: pl.DataFrame({"wilayah": ["semua"]}))
+    monkeypatch.setattr(kirim_supabase, "tanggal_dasar", lambda folder: j(5))
+    catatan = {"panggil": [], "gagal": set(), "ramalan_dipanggil": 0}
+
+    def pengirim(url, kunci, post=None, fungsi="ganti_pasar_manalagi"):
+        def kirim(isi):
+            if fungsi in catatan["gagal"]:
+                raise RuntimeError("Supabase 500")
+            catatan["panggil"].append((fungsi, isi))
+        return kirim
+
+    def jalankan_palsu(data, folder, kirim, semua=False, coba=False, tahan=()):
+        if not coba:
+            kirim({"p_tanggal": [j(5).isoformat()]})
+        return 1
+
+    def ramalan_palsu(baris, dasar, a, b, get=None):
+        catatan["ramalan_dipanggil"] += 1
+        return satu_ramalan()
+
+    monkeypatch.setattr(kirim_supabase, "buat_pengirim", pengirim)
+    monkeypatch.setattr(kirim_supabase, "jalankan", jalankan_palsu)
+    monkeypatch.setattr(kirim_supabase, "ramalan_harian", ramalan_palsu)
+    return catatan
+
+
+def test_main_coba_tidak_mengirim_ramalan(main_palsu):
+    import kirim_supabase
+    assert kirim_supabase.main(["--coba"]) == 0
+    assert [f for f, _ in main_palsu["panggil"]] == []
+    assert main_palsu["ramalan_dipanggil"] == 0
+
+
+def test_main_mengirim_ramalan_sesudah_harga(main_palsu):
+    import kirim_supabase
+    assert kirim_supabase.main([]) == 0
+    fungsi = [f for f, _ in main_palsu["panggil"]]
+    assert fungsi.index("ganti_pasar_manalagi") < fungsi.index("ganti_ramalan_manalagi")
+    [isi] = [i for f, i in main_palsu["panggil"] if f == "ganti_ramalan_manalagi"]
+    assert len(isi["p_baris"]) == 1 and isi["p_baris"][0]["akurasi_uji"] == 96.1
+
+
+def test_main_ramalan_galat_harga_tetap_terkirim(main_palsu):
+    import kirim_supabase
+    main_palsu["gagal"].add("ganti_ramalan_manalagi")
+    assert kirim_supabase.main([]) == 0
+    assert "ganti_pasar_manalagi" in [f for f, _ in main_palsu["panggil"]]
+
+
+def test_saklar_ramalan_mati_kirim_kosong(main_palsu, monkeypatch):
+    import kirim_supabase
+    monkeypatch.setattr(kirim_supabase, "KIRIM_RAMALAN", False)
+    assert kirim_supabase.main([]) == 0
+    [isi] = [i for f, i in main_palsu["panggil"] if f == "ganti_ramalan_manalagi"]
+    assert isi == {"p_baris": []}
+    assert main_palsu["ramalan_dipanggil"] == 0

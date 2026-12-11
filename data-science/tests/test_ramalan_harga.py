@@ -127,3 +127,45 @@ def test_akurasi_per_h_dict():
     assert sorted(a) == list(range(1, 8))
     assert all(isinstance(v, float) for v in a.values())
     assert akurasi_per_h(mentah(baris_buatan(TIGA_PRODUK, hari=10)), None) == {}
+
+
+# --- ramalan_harian (dipanggil kirim_supabase.py), spec 5.5 ---
+
+from tests.test_model_harga import GetPalsu, json_cuaca   # noqa: E402
+
+
+def test_ramalan_harian_galat_jadi_kosong_berskema(tmp_path):
+    from ramalan_harga import ramalan_harian
+    rusak = mentah(baris_buatan(TIGA_PRODUK, hari=60)).drop("berat_gram")
+    r = ramalan_harian(rusak, rusak["tanggal"].max(), tmp_path / "a.parquet", tmp_path / "b.parquet",
+                       get=GetPalsu(galat=OSError("putus")))
+    assert r.is_empty() and r.columns == KOLOM_RAMALAN
+
+
+def test_ramalan_harian_tanpa_dasar_kosong(tmp_path):
+    from ramalan_harga import ramalan_harian
+    b = mentah(baris_buatan(TIGA_PRODUK, hari=60))
+    r = ramalan_harian(b, None, tmp_path / "a.parquet", tmp_path / "b.parquet", get=GetPalsu(galat=OSError()))
+    assert r.is_empty() and r.columns == KOLOM_RAMALAN
+
+
+def test_ramalan_harian_isi_akurasi_per_h(tmp_path, monkeypatch):
+    import ramalan_harga
+    monkeypatch.setattr(ramalan_harga, "akurasi_per_h", lambda riwayat, fitur: {1: 95.0})
+    b = mentah(baris_buatan(TIGA_PRODUK, hari=60))
+    dasar = b["tanggal"].max()
+    palsu = GetPalsu(json_cuaca(date(2026, 10, 1), [30.0] * 120, [2.0] * 120))
+    r = ramalan_harga.ramalan_harian(b, dasar, tmp_path / "a.parquet", tmp_path / "b.parquet", get=palsu)
+    assert r.columns == KOLOM_RAMALAN and r.height == 21
+    satu = r.filter(pl.col("tanggal") == dasar + timedelta(days=1))
+    assert satu["akurasi_uji"].to_list() == [95.0] * 3
+    assert r.filter(pl.col("tanggal") > dasar + timedelta(days=1))["akurasi_uji"].null_count() == 18
+    assert (tmp_path / "b.parquet").exists()              # salinan ramalan cuaca ditulis
+
+
+def test_ramalan_harian_cuaca_gagal_tetap_meramal(tmp_path):
+    from ramalan_harga import ramalan_harian
+    b = mentah(baris_buatan(TIGA_PRODUK, hari=60))
+    r = ramalan_harian(b, b["tanggal"].max(), tmp_path / "a.parquet", tmp_path / "b.parquet",
+                       get=GetPalsu(galat=OSError("putus")))
+    assert r.height == 21

@@ -7,12 +7,17 @@ ulang sebagai masukan (galat tidak menumpuk). Pipeline Ridge, log harga, dan kor
 model_harga.py.
 """
 import logging
+import warnings
+from contextlib import contextmanager
 from datetime import date, timedelta
+from pathlib import Path
 
 import polars as pl
+from curl_cffi import requests
 from sklearn.pipeline import Pipeline
 
-from model_harga import ALPHA, KOLOM_CUACA, gabung_cuaca, latih_log, tebak_harga
+from model_harga import (ALPHA, HARI_CUACA, KOLOM_CUACA, fitur_cuaca, gabung_cuaca, gabung_deret_cuaca,
+                         latih_log, muat_cuaca, muat_ramalan_cuaca, tebak_harga)
 
 log = logging.getLogger("ramalan_harga")
 
@@ -27,6 +32,15 @@ KOLOM_RAMALAN = ["tanggal_dasar", "tanggal", "produk_key", "sumber", "nama_toko"
 SKEMA_RAMALAN = {"tanggal_dasar": pl.Date, "tanggal": pl.Date, "produk_key": pl.String, "sumber": pl.String,
                  "nama_toko": pl.String, "provinsi_kode": pl.String, "kabkota_kode": pl.String,
                  "harga_per_kg_dasar": pl.Float64, "harga_ramalan": pl.Float64, "akurasi_uji": pl.Float64}
+
+
+@contextmanager
+def _cuaca_boleh_kosong():
+    """Tanpa cuaca (Open-Meteo dan salinannya gagal) kolom cuaca kosong semua; imputer sklearn melewatinya
+    saat fit dan transform, sesuai maksud. Peringatannya diredam supaya log tidak penuh."""
+    with warnings.catch_warnings():
+        warnings.filterwarnings("ignore", message="Skipping features without any observed values")
+        yield
 
 
 def tambah_harga_lama(baris: pl.DataFrame, h: int) -> pl.DataFrame:
@@ -67,7 +81,8 @@ def latih_h(riwayat: pl.DataFrame, h: int, alpha: float = ALPHA) -> Pipeline | N
     latih = tambah_harga_lama(riwayat, h).filter(pl.col("harga_lama").is_not_null())
     if latih.height < MIN_LATIH:
         return None
-    return latih_log(_masukan_h(latih), latih["harga_per_kg"], FITUR_ANGKA_H, alpha)
+    with _cuaca_boleh_kosong():
+        return latih_log(_masukan_h(latih), latih["harga_per_kg"], FITUR_ANGKA_H, alpha)
 
 
 def _bercuaca(baris: pl.DataFrame, fitur: pl.DataFrame | None) -> pl.DataFrame:
@@ -111,7 +126,9 @@ def ramal(riwayat: pl.DataFrame, fitur: pl.DataFrame | None, dasar: date,
             batas = bekukan_sesudah + timedelta(days=1)
             target = target.with_columns([pl.when(pl.col("tanggal") <= batas).then(pl.col(k)).alias(k)
                                           for k in KOLOM_CUACA])
-        bagian.append(target.with_columns(tebak_harga(model, _masukan_h(target)).alias("harga_ramalan")))
+        with _cuaca_boleh_kosong():
+            tebak = tebak_harga(model, _masukan_h(target))
+        bagian.append(target.with_columns(tebak.alias("harga_ramalan")))
     if not bagian:
         return pl.DataFrame(schema={k: SKEMA_RAMALAN[k] for k in kolom})
     return pl.concat(bagian).select([pl.col(k).cast(SKEMA_RAMALAN[k]) for k in kolom])
@@ -175,3 +192,34 @@ def akurasi_per_h(riwayat_mentah: pl.DataFrame, fitur: pl.DataFrame | None,
     """{h: akurasi pasar tanpa bocoran cuaca} untuk kolom `akurasi_uji`; {} kalau belum ada tanggal asal."""
     u = uji_rolling(riwayat_mentah, fitur, mulai=mulai, bekukan=True)
     return {int(h): float(a) for h, a in u.select("h", "akurasi_pasar").iter_rows()}
+
+
+# ---------------------------------------------------------------- dipanggil kirim_supabase.py
+
+def ramalan_harian(baris: pl.DataFrame, dasar: date | None, berkas_cuaca: Path, berkas_ramalan: Path,
+                   get=requests.get) -> pl.DataFrame:
+    """Isi tabel `ramalan_manalagi` (kolom KOLOM_RAMALAN) dari `dasar` = tanggal terakhir yang terkirim.
+
+    Cuaca: arsip Open-Meteo + ramalan 8 hari (salinan di `berkas_cuaca` / `berkas_ramalan`); cuaca gagal
+    → ramalan tetap dibuat tanpa cuaca. `akurasi_uji` = akurasi pasar uji rolling untuk jarak hari itu.
+    `dasar` None, `baris` kosong, atau galat apa pun → tabel kosong, supaya situs tidak menampilkan
+    ramalan basi dan kiriman harga tidak terganggu.
+    """
+    kosong = pl.DataFrame(schema=SKEMA_RAMALAN)
+    if dasar is None or baris.is_empty():
+        return kosong
+    try:
+        riwayat = baris.filter(pl.col("tanggal") <= dasar)
+        arsip = muat_cuaca(riwayat["tanggal"].min() - timedelta(days=HARI_CUACA), dasar, berkas_cuaca, get)
+        depan = muat_ramalan_cuaca(berkas_ramalan, get)
+        deret = gabung_deret_cuaca(arsip, depan) if arsip is not None else depan
+        fitur = None if deret is None else fitur_cuaca(deret)
+        hasil = ramal(riwayat, fitur, dasar)
+        akurasi = akurasi_per_h(riwayat, fitur)
+        jarak = (pl.col("tanggal") - pl.col("tanggal_dasar")).dt.total_days()
+        return hasil.with_columns(
+            jarak.replace_strict(akurasi, default=None, return_dtype=pl.Float64).alias("akurasi_uji")
+        ).select(KOLOM_RAMALAN)
+    except Exception:
+        log.exception("ramalan harga gagal; ramalan dikosongkan")
+        return kosong
