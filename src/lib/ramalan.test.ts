@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { deretRamalan, gabungRamalan, ramalanSegar, rentangAkurasi, type Ramalan, type TitikRamalan } from "./ramalan";
+import {
+  deretRamalan,
+  gabungRamalan,
+  labelKeyakinan,
+  ramalanSegar,
+  rentangAkurasi,
+  type Ramalan,
+  type TitikRamalan,
+} from "./ramalan";
 
 const baris = (tanggal: string, produk_key: string, dasar: number, ramalan: number, akurasi: number | null = 96): Ramalan => ({
   tanggal_dasar: "2026-12-10",
@@ -94,5 +102,20 @@ describe("gabungRamalan", () => {
     const g = gabungRamalan(data, [], 4, { ubah: null });
     expect(g).toHaveLength(2);
     expect(g.every((b) => b.ramalan === null && !b.masaDepan)).toBe(true);
+  });
+});
+
+describe("labelKeyakinan (permintaan pengguna 11 Des: \"akurasi uji\" → \"keyakinan model\")", () => {
+  it("satu angka untuk tooltip", () => {
+    expect(labelKeyakinan(94.8)).toBe("keyakinan model 94,8%");
+  });
+  it("rentang untuk legenda", () => {
+    expect(labelKeyakinan([94.8, 97.6])).toBe("keyakinan model 94,8–97,6%");
+  });
+  it("rentang sama ditulis sekali", () => {
+    expect(labelKeyakinan([96, 96])).toBe("keyakinan model 96%");
+  });
+  it("belum ada angka", () => {
+    expect(labelKeyakinan(null)).toBe("keyakinan model belum dihitung");
   });
 });

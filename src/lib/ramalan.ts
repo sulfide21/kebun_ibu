@@ -93,3 +93,16 @@ export function gabungRamalan<D extends { tanggal: string }>(
   }));
   return [...lama, ...depan];
 }
+
+const angka1 = (v: number) => v.toLocaleString("id-ID", { maximumFractionDigits: 1 });
+
+/**
+ * Teks keyakinan untuk legenda (rentang) dan tooltip (satu angka). Pengguna (11 Des) memilih kata
+ * "keyakinan model"; angkanya tetap akurasi uji rolling origin (`akurasi_uji`), bukan peluang.
+ */
+export function labelKeyakinan(nilai: number | [number, number] | null): string {
+  if (nilai === null) return "keyakinan model belum dihitung";
+  if (typeof nilai === "number") return `keyakinan model ${angka1(nilai)}%`;
+  const [min, maks] = nilai.map(angka1);
+  return `keyakinan model ${min === maks ? min : `${min}–${maks}`}%`;
+}

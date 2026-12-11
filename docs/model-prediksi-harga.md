@@ -224,6 +224,8 @@ terakhir tetap". Data 8 Nov – 11 Des 2026 (888 baris), 4 tanggal asal:
 - Hanya 4 tanggal asal: angka ini masih goyah dan akan berubah setiap hari data bertambah. Situs
   menampilkan angka terbaru (kolom `akurasi_uji`, dihitung ulang tiap kiriman dari paling banyak
   28 tanggal asal terakhir, supaya waktunya tetap dan angkanya mengikuti pola terbaru).
+  Di situs angka ini diberi label **"keyakinan model"** (pilihan pengguna 11 Des); isinya tetap akurasi
+  uji rolling origin, bukan peluang atau rentang keyakinan statistik.
 
 **Model cadangan.** Uji bertahap per hari (untuk tiap tanggal sejak hari ke-8: latih dengan semua hari
 sebelumnya, tebak produk yang baru muncul hari itu): akurasi **50,9%** (MAPE 49,1%, 43% baris dalam
